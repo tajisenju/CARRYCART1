@@ -1,4 +1,4 @@
-name: CarryCart branding and marketplace tests
+name: RPF branding and marketplace tests
 on:
   push:
     paths:

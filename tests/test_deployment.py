@@ -9,6 +9,11 @@ from app import CarryCartApp
 
 
 class ProductionConfigTests(unittest.TestCase):
+    def test_android_app_label_is_rpf(self):
+        root=Path(__file__).resolve().parents[1]
+        text=(root/'android-wrapper/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertIn('android:label="RPF"',text)
+
     def test_production_uses_persistent_volume_and_disables_demo(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / 'application'

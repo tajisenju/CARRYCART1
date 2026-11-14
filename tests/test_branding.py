@@ -30,14 +30,14 @@ class BrandingTests(unittest.TestCase):
         self.assertEqual(status, 201)
         source = uploaded["url"]
         status, updated = self.owner.patch("/api/owner/settings", {
-            "business_name": "CarryCart Custom", "logo_url": source, "app_icon_url": source
+            "business_name": "RPF Custom", "logo_url": source, "app_icon_url": source
         })
         self.assertEqual(status, 200)
         self.assertEqual(updated["settings"]["app_icon_url"], source)
         guest = Client(self.app)
         status, manifest = guest.get("/manifest.webmanifest")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(manifest)["short_name"], "CarryCart Custom")
+        self.assertEqual(json.loads(manifest)["short_name"], "RPF Custom")
         self.assertTrue(json.loads(manifest)["icons"][0]["src"].startswith("/app-icon/192.png?v="))
         status, image = guest.get("/app-icon/512.png")
         self.assertEqual(status, 200)
@@ -58,6 +58,18 @@ class BrandingTests(unittest.TestCase):
         self.assertEqual(status, 200)
         with Image.open(io.BytesIO(icon)) as rendered:
             self.assertEqual(rendered.getpixel((96, 96)), (240, 30, 40))
+
+    def test_existing_default_brand_is_renamed_without_touching_custom_names(self):
+        import json
+        with self.app._conn() as db:
+            db.execute("UPDATE settings SET value=? WHERE name='business_name'",(json.dumps('CarryCart'),))
+        self.app._init_db(self.app.dbpath)
+        with self.app._conn() as db:
+            self.assertEqual(self.app._settings(db)['business_name'], 'RPF')
+            db.execute("UPDATE settings SET value=? WHERE name='business_name'",(json.dumps('My Own Brand'),))
+        self.app._init_db(self.app.dbpath)
+        with self.app._conn() as db:
+            self.assertEqual(self.app._settings(db)['business_name'], 'My Own Brand')
 
     def test_invalid_or_foreign_icon_url_rejected(self):
         self.assertEqual(self.owner.patch("/api/owner/settings", {"app_icon_url": "https://other.example/icon.png"})[0], 400)

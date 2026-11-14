@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create Android launcher resources from the owner-published CarryCart app icon."""
+"""Create Android launcher resources from the owner-published RPF app icon."""
 from __future__ import annotations
 
 import io
@@ -20,12 +20,12 @@ def main() -> None:
     site = sys.argv[1].rstrip("/")
     parsed = urllib.parse.urlsplit(site)
     if parsed.scheme != "https" or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
-        raise SystemExit("The CarryCart website must be an HTTPS origin.")
+        raise SystemExit("The RPF website must be an HTTPS origin.")
     url = site + "/app-icon/512.png"
     last_error = None
     for attempt in range(12):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "CarryCart-Android-Builder/1"}), timeout=25) as response:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "RPF-Android-Builder/1"}), timeout=25) as response:
                 raw = response.read(5_000_001)
             if len(raw) > 5_000_000:
                 raise ValueError("Owner icon exceeds 5 MB.")

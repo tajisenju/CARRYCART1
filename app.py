@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CarryCart — dependency-free Python WSGI + SQLite application.
+"""RPF — dependency-free Python WSGI + SQLite application.
 Run `python app.py init` then `python app.py create-owner` and `python app.py run`.
 """
 import argparse
@@ -35,7 +35,7 @@ ROUND = decimal.ROUND_HALF_UP
 EMAIL_RX = re.compile(r'^[^\s@]{1,100}@[^\s@]{1,200}\.[^\s@]{2,}$')
 STATES = ('awaiting_approval','preparing_pickup','ready_for_pickup','collected','awaiting_assignment','offered','assigned','en_route_pickup','shopping','picked_up','out_for_delivery','delivered','cancel_requested','cancelled')
 SETTINGS_DEFAULT = {
-    'business_name':'CarryCart', 'tagline':'Local finds, delivered.',
+    'business_name':'RPF', 'tagline':'Local finds, delivered.',
     'store_message':'Discover the good stuff right in your community.',
     'primary_color':'#376b56', 'accent_color':'#df9868', 'background_color':'#fffaf1',
     'logo_url':'', 'app_icon_url':'', 'cover_url':'', 'photo_layout':[],
@@ -226,6 +226,9 @@ class CarryCartApp:
             if 'status' not in item_cols:conn.execute("ALTER TABLE order_items ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
             for k,v in SETTINGS_DEFAULT.items():
                 conn.execute('INSERT OR IGNORE INTO settings VALUES (?,?)',(k,json.dumps(v)))
+            # Rename only untouched legacy default; preserve owner-customized business names.
+            conn.execute('UPDATE settings SET value=? WHERE name=? AND value=?',
+                         (json.dumps('RPF'),'business_name',json.dumps('CarryCart')))
 
     def _seed_demo(self):
         with self._conn(True) as db:
@@ -423,7 +426,7 @@ class CarryCartApp:
             draw=ImageDraw.Draw(canvas)
             pad=max(1,size//5)
             draw.rounded_rectangle((pad,pad,size-pad,size-pad),radius=max(2,size//10),outline='white',width=max(2,size//24))
-            draw.text((size//2,size//2),'C',anchor='mm',fill='white',stroke_width=max(1,size//75),stroke_fill='white')
+            draw.text((size//2,size//2),'R',anchor='mm',fill='white',stroke_width=max(1,size//75),stroke_fill='white')
         output=io.BytesIO()
         canvas.convert('RGB').save(output,format='PNG')
         return output.getvalue()
@@ -674,7 +677,7 @@ class CarryCartApp:
                     if row['status'] not in ('delivered','collected'):raise ApiError(409,'Order handoff must be completed first.')
                     if d.get('paid') is not True:raise ApiError(400,'Confirm payment received.')
                     db.execute('UPDATE orders SET payment_status="paid",updated_at=? WHERE id=?',(now(),oid))
-                    self._event(db,oid,ident.id,'Payment recorded','Paid in person; not processed by CarryCart')
+                    self._event(db,oid,ident.id,'Payment recorded','Paid in person; not processed by RPF')
                 elif verb=='pickup':
                     if row['fulfillment']!='pickup':raise ApiError(400,'Only pickup orders can use this action.')
                     status=d.get('status')
@@ -804,7 +807,7 @@ class CarryCartApp:
         return row
 
     def _resolve_issue(self,db,row,issue,actor,resolution,replacement_id):
-        if resolution not in ('skip','replace'):raise ApiError(400,'Choose skip or an available CarryCart replacement.')
+        if resolution not in ('skip','replace'):raise ApiError(400,'Choose skip or an available RPF replacement.')
         line=db.execute('SELECT * FROM order_items WHERE order_id=? AND product_id=? AND status IN ("active","replaced")',(row['id'],issue['product_id'])).fetchone()
         if not line:raise ApiError(409,'Original order item is no longer active.')
         active=db.execute('SELECT COUNT(*) FROM order_items WHERE order_id=? AND status IN ("active","replaced")',(row['id'],)).fetchone()[0]
@@ -960,19 +963,19 @@ def application(environ,start_response):
     return _wsgi_app(environ,start_response)
 
 def main():
-    parser=argparse.ArgumentParser(description='CarryCart marketplace server')
+    parser=argparse.ArgumentParser(description='RPF marketplace server')
     parser.add_argument('command',nargs='?',default='run',choices=['run','init','create-owner'])
     parser.add_argument('--host',default=os.environ.get('HOST','127.0.0.1'))
     parser.add_argument('--port',default=int(os.environ.get('PORT','8000')),type=int)
     args=parser.parse_args();app=CarryCartApp()
-    if args.command=='init':print('CarryCart database initialized:',app.dbpath);return
+    if args.command=='init':print('RPF database initialized:',app.dbpath);return
     if args.command=='create-owner':
         print('Owner creation is private; the public website cannot create owner accounts.')
         try:
             app.create_owner(input('Owner email: ').strip(),input('Owner name: ').strip(),getpass.getpass('Owner password (10+ characters): '),getpass.getpass('Owner access code (7+ characters): '))
         except ApiError as e:print('Error:',e.message);sys.exit(1)
         print('Owner account created successfully.');return
-    print(f'CarryCart running on http://{args.host}:{args.port} (production={app.production},demo={app.demo_enabled})')
+    print(f'RPF running on http://{args.host}:{args.port} (production={app.production},demo={app.demo_enabled})')
     with make_server(args.host,args.port,app,server_class=ThreadingWSGIServer,handler_class=WSGIRequestHandler) as httpd:
         httpd.serve_forever()
 

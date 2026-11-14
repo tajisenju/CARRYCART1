@@ -17,7 +17,7 @@ import android.webkit.WebViewClient;
 import android.widget.TextView;
 
 /*
- * HTTPS WebView shell for the hosted CarryCart Python website.
+ * HTTPS WebView shell for the hosted RPF Python website.
  * This is Android Studio source, NOT a compiled or signed APK.
  * User-opt-in GPS works only while web content is running in the foreground.
  */
@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         if (allowedHost == null || allowedHost.equals("example.invalid")) {
             TextView warning = new TextView(this);
             warning.setPadding(35,70,35,35);
-            warning.setText("CarryCart has not been published. Configure a real HTTPS website address before building your Android APK.");
+            warning.setText("RPF has not been published. Configure a real HTTPS website address before building your Android APK.");
             setContentView(warning);
             return;
         }

@@ -1,6 +1,6 @@
-# CarryCart — Local finds, delivered.
+# RPF — Local finds, delivered.
 
-A working, mobile-friendly Jamaican marketplace with Python WSGI, SQLite, HTML, CSS and vanilla JavaScript. The source includes a separate customer marketplace, owner dashboard and driver dashboard, optional **Shop for Me** limited to CarryCart-listed products, pickup/delivery at checkout, and a fictional demo sandbox.
+A working, mobile-friendly Jamaican marketplace with Python WSGI, SQLite, HTML, CSS and vanilla JavaScript. The source includes a separate customer marketplace, owner dashboard and driver dashboard, optional **Shop for Me** limited to RPF-listed products, pickup/delivery at checkout, and a fictional demo sandbox.
 
 **State:** local-tested web application. No live domain or signed Android APK is included; `android-wrapper/` contains an Android Studio **source project** awaiting an HTTPS deployment and Android build/signing. Production services such as email/real push notifications, mapping provider, recovery email and background GPS need integrations before commercial release. Review the limitations below before accepting real orders.
 
@@ -43,9 +43,9 @@ After the private owner login, open **Owner Studio**:
 - **Business settings:** Set tax (on subtotal + delivery), flat/distance delivery rates, optional Shop for Me service fee, driver assignment mode, optional GPS sharing, proof of delivery, shopping receipts and substitutions policy.
 - **Appearance:** Customize name, message, logo, cover, colors and a photo collage draft, then publish.
 
-**Shop for Me** applies **only to products listed on CarryCart**, has an owner-approved maximum shopping budget, and always uses driver delivery. Company-funded or customer-funded purchases are supported as selectable request methods. The service can be disabled without affecting regular checkout.
+**Shop for Me** applies **only to products listed on RPF**, has an owner-approved maximum shopping budget, and always uses driver delivery. Company-funded or customer-funded purchases are supported as selectable request methods. The service can be disabled without affecting regular checkout.
 
-**Standard checkout** offers **Pickup** (no delivery fee) or **Delivery** (company driver). It does *not* create a separate standalone package-delivery service. Payments are made in person; CarryCart doesn't collect card data or process electronic payments.
+**Standard checkout** offers **Pickup** (no delivery fee) or **Delivery** (company driver). It does *not* create a separate standalone package-delivery service. Payments are made in person; RPF doesn't collect card data or process electronic payments.
 
 **Cancelations:** customers cancel before work begins at no charge. After work starts, the owner must review the request; there are no cancellation fees. Already-purchased Shop for Me costs remain a case-by-case owner decision consistent with previously agreed terms.
 
@@ -113,14 +113,18 @@ See [`android-wrapper/README.md`](android-wrapper/README.md). A ready-to-configu
 
 ## Android test APK (debug-signed)
 
-A test APK built from the Android wrapper source is available in the repository at `static/CarryCart-Android-Test.apk`. Once this source revision is deployed, the direct HTTPS download URL is:
+A test APK built from the Android wrapper source is available in the repository at `static/RPF-Android-Test.apk`. Once this source revision is deployed, the direct HTTPS download URL is:
 
-`https://carrycart-web-production.up.railway.app/static/CarryCart-Android-Test.apk`
+`https://carrycart-web-production.up.railway.app/static/RPF-Android-Test.apk`
 
-This is a **debug-signed test build**, not a production release. It opens the live CarryCart website inside an Android WebView; do not distribute it commercially as a final signed release. A permanent release signing key, on-device acceptance testing and production readiness checks are still required.
+This is a **debug-signed test build**, not a production release. It opens the live RPF website inside an Android WebView; do not distribute it commercially as a final signed release. A permanent release signing key, on-device acceptance testing and production readiness checks are still required.
 
 ## Owner Studio app branding
 
 Owner Studio → **App Branding** allows only the owner to upload a logo for the in-app storefront and, separately, an icon for the Android launcher. Images are validated (PNG, JPEG, WebP, 5 MB maximum) and stored on the persistent volume. Publishing the storefront logo updates branding inside the web app. The PWA manifest and icon endpoints update to the selected icon.
 
 The Android home-screen icon is **embedded in each APK**; it cannot change on already-installed Android apps from a website setting alone. After saving the Android icon, use the **Open Android APK builder** link in Owner Studio and run the workflow to compile the new icon into a new Android test APK. Install the new APK on the device. A final commercial APK still requires a permanent release signing key.
+
+## RPF naming update
+
+The customer-facing product is named **RPF**, including the website, PWA and Android app label. Historical internal names remain in the GitHub repository, Railway service URL, Android package ID `com.carrycart.mobile`, SQLite filename and existing environment-variable names to preserve compatibility. The published test APK is `static/RPF-Android-Test.apk` after the Android workflow completes. Reinstall the new debug-signed APK if Android rejects upgrading across different CI debug signing keys.
