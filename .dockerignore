@@ -1,0 +1,16 @@
+.git
+.github
+.env
+instance
+tests
+__pycache__
+*.sqlite3*
+*.key
+*.jks
+*.keystore
+*.apk
+android-wrapper
+preview-*.png
+README.md
+RELEASE_NOTES.md
+*.zip

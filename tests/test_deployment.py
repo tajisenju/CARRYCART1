@@ -1,0 +1,35 @@
+"""Release configuration guardrails."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import CarryCartApp
+
+
+class ProductionConfigTests(unittest.TestCase):
+    def test_production_uses_persistent_volume_and_disables_demo(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'application'
+            data = Path(temp) / 'persistent-volume'
+            root.mkdir()
+            with patch.dict(os.environ, {
+                'CARRYCART_DATA_DIR': str(data),
+                'APP_ENV': 'production',
+                'APP_SECRET': 'different-private-test-secret-at-least-32-chars',
+                'DEMO_ENABLED': '1',
+            }):
+                application = CarryCartApp(root=root)
+                self.assertEqual(application.instance, data)
+                self.assertTrue(application.dbpath.is_file())
+                self.assertFalse(application.demo_enabled)
+                self.assertFalse(application.demopath.exists())
+                status, payload, _ = application.dispatch({
+                    'REQUEST_METHOD': 'GET', 'PATH_INFO': '/api/health'
+                })
+                self.assertEqual((status, payload), (200, {'status': 'ok'}))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' }
+
+def website = (project.findProperty('carrycartUrl') ?: System.getenv('CARRYCART_WEB_URL') ?: 'https://example.invalid').toString()
+def releaseKeyFile = System.getenv('CARRYCART_RELEASE_KEYSTORE')
+def releaseKeyPassword = System.getenv('CARRYCART_RELEASE_STORE_PASSWORD')
+def releaseKeyAlias = System.getenv('CARRYCART_RELEASE_KEY_ALIAS')
+def releaseAliasPassword = System.getenv('CARRYCART_RELEASE_KEY_PASSWORD')
+def releaseSigningReady = [releaseKeyFile, releaseKeyPassword, releaseKeyAlias, releaseAliasPassword].every { it != null && !it.isBlank() }
+if (!website.startsWith('https://')) throw new GradleException('CarryCart requires an HTTPS website URL')
+
+android {
+  namespace 'com.carrycart.mobile'
+  compileSdk 35
+  defaultConfig {
+    applicationId 'com.carrycart.mobile'
+    minSdk 26
+    targetSdk 35
+    versionCode 1
+    versionName '1.0.0'
+    buildConfigField 'String', 'CARRYCART_WEB_URL', '"' + website + '"'
+  }
+  buildFeatures { buildConfig true }
+  signingConfigs {
+    release {
+      if (releaseSigningReady) {
+        storeFile file(releaseKeyFile)
+        storePassword releaseKeyPassword
+        keyAlias releaseKeyAlias
+        keyPassword releaseAliasPassword
+      }
+    }
+  }
+  buildTypes {
+    release {
+      minifyEnabled false
+      if (releaseSigningReady) signingConfig signingConfigs.release
+    }
+  }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
