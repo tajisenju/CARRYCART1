@@ -290,7 +290,7 @@ class CarryCartApp:
         if not alreadyct:final.append(('Content-Type',ct))
         if not any(k.lower()=='cache-control' for k,v in headers):final.append(('Cache-Control','no-store'))
         final+=headers
-        names={200:'OK',201:'Created',204:'No Content',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',409:'Conflict',413:'Content Too Large',415:'Unsupported Media Type',429:'Too Many Requests',500:'Internal Server Error'}
+        names={200:'OK',201:'Created',302:'Found',204:'No Content',400:'Bad Request',401:'Unauthorized',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',409:'Conflict',413:'Content Too Large',415:'Unsupported Media Type',429:'Too Many Requests',500:'Internal Server Error'}
         start_response(f'{status} {names.get(status,"OK")}',final)
         return [payload]
 
@@ -439,6 +439,9 @@ class CarryCartApp:
         method=env.get('REQUEST_METHOD','GET').upper();path=urllib.parse.unquote(env.get('PATH_INFO','/'))
         if method=='GET' and path in ('/','/index.html'):
             return self._file(self.root/'static'/'index.html')
+        # Previously shared CarryCart APK links point to the renamed RPF app.
+        if method=='GET' and path=='/static/CarryCart-Android-Test.apk':
+            return 302,b'',[('Location','/static/RPF-Android-Test.apk'),('Cache-Control','no-store')]
         if method=='GET' and path.startswith('/static/'):
             rel=path.removeprefix('/static/')
             root=(self.root/'static').resolve();file=(root/rel).resolve()
