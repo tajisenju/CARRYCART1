@@ -82,6 +82,7 @@ jobs:
           git add -f static/CarryCart-Android-Test.apk
           if ! git diff --cached --quiet; then
             git commit -m 'Publish installable CarryCart Android test APK'
+            git restore -- android-wrapper/app/src/main/AndroidManifest.xml
             git pull --rebase origin main
             git push origin HEAD:main
           fi
