@@ -1,0 +1,28 @@
+name: Verify CarryCart Android APK download
+
+on:
+  push:
+    paths:
+      - '.github/workflows/android-download-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-apk-download:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source and published APK
+        uses: actions/checkout@v4
+      - name: Download the public APK and compare bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --silent --retry 3 --retry-delay 5 --max-time 40 \
+            --output /tmp/CarryCart-Android-Test.apk \
+            https://carrycart-web-production.up.railway.app/static/CarryCart-Android-Test.apk
+          test -s /tmp/CarryCart-Android-Test.apk
+          cmp /tmp/CarryCart-Android-Test.apk static/CarryCart-Android-Test.apk
+          unzip -t /tmp/CarryCart-Android-Test.apk
+          sha256sum /tmp/CarryCart-Android-Test.apk
