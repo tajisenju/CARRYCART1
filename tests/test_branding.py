@@ -1,5 +1,7 @@
 """Owner Studio app-branding API and dynamic Android/PWA icon tests."""
 import io
+import os
+from unittest.mock import patch
 import json
 import tempfile
 import unittest
@@ -13,8 +15,10 @@ class BrandingTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        self._owner_env=patch.dict(os.environ,{"RPF_OWNER_LOGIN_CODE":"24681357"})
+        self._owner_env.start()
+        self.addCleanup(self._owner_env.stop)
         self.app = CarryCartApp(root=self.temp.name, demo_enabled=False, production=False)
-        self.app.create_owner("owner@example.com", "Store Owner", "correcthorse123", "owner-4321")
         self.owner = Client(self.app)
         status, _ = self.owner.login("owner", "owner@example.com")
         self.assertEqual(status, 200)

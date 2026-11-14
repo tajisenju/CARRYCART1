@@ -36,17 +36,19 @@ class Client:
     def get(self,path):return self.request('GET',path)
     def post(self,path,data=None,**kw):return self.request('POST',path,data,**kw)
     def patch(self,path,data):return self.request('PATCH',path,data)
-    def login(self,role,email,pwd='correcthorse123',code='owner-4321'):
-        d={'role':role,'email':email,'password':pwd}
-        if role=='owner':d['owner_code']=code
-        return self.post('/api/auth/login',d)
+    def login(self,role,email,pwd='correcthorse123',code='24681357'):
+        if role=='owner':
+            return self.post('/api/auth/owner-code',{'code':code})
+        return self.post('/api/auth/login',{'role':role,'email':email,'password':pwd})
 
 class AppTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self._owner_env=patch.dict(os.environ,{'RPF_OWNER_LOGIN_CODE':'24681357'})
+        self._owner_env.start()
+        self.addCleanup(self._owner_env.stop)
         self.app=CarryCartApp(root=self.tmp.name,demo_enabled=False,production=False)
-        self.app.create_owner('owner@example.com','Owner Person','correcthorse123','owner-4321')
         self.owner=Client(self.app)
         self.assertEqual(self.owner.login('owner','owner@example.com')[0],200)
         self.alice=Client(self.app)
