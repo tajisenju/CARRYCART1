@@ -131,3 +131,7 @@ The customer-facing product is named **RPF EATS**, including the website, PWA an
 
 ### Branding change to RPF EATS
 The storefront, PWA and Android display name are now **RPF EATS**. The existing repository (`tajisenju/CARRYCART1`), Railway domain, SQLite storage and Android package identifier (`com.carrycart.mobile`) remain unchanged to protect existing installs and data. Previous test-APK links redirect to `static/RPF-EATS-Android-Test.apk` on the hosted site.
+
+### Current RPF EATS Android testing build
+
+The test APK has been compiled by GitHub Actions and is packaged as `static/RPF-EATS-Android-Test.apk` (Android display name **RPF EATS**). The public download requires a successful Railway deployment of the commit containing the APK; use the verification workflow before sharing it. This is debug-signed and intended for testing only.
