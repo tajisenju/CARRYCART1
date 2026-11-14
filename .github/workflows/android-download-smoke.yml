@@ -1,4 +1,5 @@
 name: Verify RPF EATS Android APK download
+# Confirms the published APK matches the exact compiled GitHub source artifact.
 
 on:
   push:
