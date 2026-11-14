@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS sessions (
  expires_at INTEGER NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS owner_code_attempts (
+ id INTEGER PRIMARY KEY CHECK(id=1), failures INTEGER NOT NULL DEFAULT 0,
+ window_start INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS products (
  id INTEGER PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
  category TEXT NOT NULL, owner_label TEXT NOT NULL, price_jmd INTEGER NOT NULL,
@@ -185,6 +189,7 @@ class CarryCartApp:
         self.secret=self._secret()
         self.failed_logins={}
         self._init_db(self.dbpath)
+        self._configure_private_owner()
         if self.demo_enabled:
             self._init_db(self.demopath)
             self._seed_demo()
@@ -247,6 +252,58 @@ class CarryCartApp:
                 db.execute('INSERT INTO products(title,description,category,owner_label,price_jmd,stock,image_url,created_at) VALUES(?,?,?,?,?,?,?,?)',
                            (title,desc,category,seller,price,50,'/static/images/'+photo,now()))
             db.execute('UPDATE settings SET value=? WHERE name=?',(json.dumps('Find something you love, right here in Jamaica.'),'store_message'))
+
+    def _configure_private_owner(self):
+        """Provision one private Owner using a hashed code supplied only by Railway."""
+        code=os.environ.get('RPF_OWNER_LOGIN_CODE')
+        if not code:
+            return
+        if not re.fullmatch(r'[0-9]{8}',code):
+            raise RuntimeError('RPF_OWNER_LOGIN_CODE must contain exactly eight digits.')
+        with self._conn() as db:
+            owner=db.execute('SELECT id,owner_code_hash FROM users WHERE role=? ORDER BY id LIMIT 1',('owner',)).fetchone()
+            if owner:
+                if not verify_password(code,owner['owner_code_hash']):
+                    db.execute('UPDATE users SET owner_code_hash=?,password_hash=?,active=1 WHERE id=?',
+                               (hash_password(code),hash_password(secrets.token_urlsafe(40)),owner['id']))
+                    db.execute('DELETE FROM sessions WHERE user_id=?',(owner['id'],))
+            else:
+                db.execute('INSERT INTO users(email,name,password_hash,owner_code_hash,role,created_at) VALUES(?,?,?,?,?,?)',
+                           ('owner@rpf-eats.invalid','RPF EATS Owner',hash_password(secrets.token_urlsafe(40)),
+                            hash_password(code),'owner',now()))
+
+    def _owner_code_login(self,env):
+        """Global SQLite lockout resists remote guesses across workers and restarts."""
+        data=self._read_json(env)
+        candidate=data.get('code')
+        current=int(time.time())
+        error=None
+        result=None
+        with self._conn() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT failures,window_start,locked_until FROM owner_code_attempts WHERE id=1').fetchone()
+            if row and row['locked_until']>current:
+                error=ApiError(429,'Too many Owner code attempts. Try again in 15 minutes.')
+            elif not os.environ.get('RPF_OWNER_LOGIN_CODE'):
+                error=ApiError(503,'Owner sign-in is not configured.')
+            else:
+                owner=db.execute('SELECT * FROM users WHERE role=? AND active=1 ORDER BY id LIMIT 1',('owner',)).fetchone()
+                valid=(isinstance(candidate,str) and bool(re.fullmatch(r'[0-9]{8}',candidate))
+                       and owner is not None and verify_password(candidate,owner['owner_code_hash']))
+                if valid:
+                    db.execute('DELETE FROM owner_code_attempts WHERE id=1')
+                    result=self._new_session(db,owner,False)
+                else:
+                    failures=(row['failures'] if row and current-row['window_start']<900 else 0)+1
+                    start=(row['window_start'] if row and current-row['window_start']<900 else current)
+                    blocked=current+900 if failures>=5 else 0
+                    db.execute('INSERT INTO owner_code_attempts(id,failures,window_start,locked_until) VALUES(1,?,?,?) '
+                               'ON CONFLICT(id) DO UPDATE SET failures=excluded.failures,window_start=excluded.window_start,locked_until=excluded.locked_until',
+                               (failures,start,blocked))
+                    error=ApiError(429,'Too many Owner code attempts. Try again in 15 minutes.') if blocked else ApiError(401,'Invalid Owner code.')
+        if error:
+            raise error
+        return result
 
     def create_owner(self,email,name,password,code):
         self._check_email(email); self._check_name(name)
@@ -470,7 +527,7 @@ class CarryCartApp:
         ident=self._identity(env)
         if method not in ('GET','HEAD'):
             self._origin(env)
-            if path not in ('/api/auth/signup','/api/auth/login','/api/demo/login'):
+            if path not in ('/api/auth/signup','/api/auth/login','/api/auth/owner-code','/api/demo/login'):
                 self._csrf(env,ident)
         if path=='/api/config' and method=='GET':
             with self._conn(ident.demo if ident else False) as db:
@@ -487,17 +544,18 @@ class CarryCartApp:
                                (data['email'].strip().lower(),data['name'].strip(),hash_password(password),'customer',now()))
                 r=db.execute('SELECT * FROM users WHERE id=?',(cur.lastrowid,)).fetchone()
                 return self._new_session(db,r,False)
+        if path=='/api/auth/owner-code' and method=='POST':
+            return self._owner_code_login(env)
         if path=='/api/auth/login' and method=='POST':
             d=self._read_json(env)
             role=d.get('role');email=str(d.get('email','')).strip().lower();pwd=d.get('password','')
-            if role not in ('customer','driver','owner') or not isinstance(pwd,str):raise ApiError(400,'Invalid sign-in details.')
+            if role not in ('customer','driver') or not isinstance(pwd,str):raise ApiError(400,'Invalid sign-in details.')
             key=(env.get('REMOTE_ADDR','unknown'),email)
             n,since=self.failed_logins.get(key,(0,0))
             if n>=8 and time.time()-since<600:raise ApiError(429,'Too many attempts. Try again later.')
             with self._conn() as db:
                 user=db.execute('SELECT * FROM users WHERE email=? AND role=? AND active=1',(email,role)).fetchone()
                 valid=bool(user and verify_password(pwd,user['password_hash']))
-                if valid and role=='owner':valid=isinstance(d.get('owner_code'),str) and verify_password(d['owner_code'],user['owner_code_hash'])
                 if not valid:
                     self.failed_logins[key]=(n+1,time.time())
                     raise ApiError(401,'Incorrect login details.')
