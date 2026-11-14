@@ -1,5 +1,6 @@
 """Owner Studio app-branding API and dynamic Android/PWA icon tests."""
 import io
+import json
 import tempfile
 import unittest
 
@@ -36,8 +37,8 @@ class BrandingTests(unittest.TestCase):
         guest = Client(self.app)
         status, manifest = guest.get("/manifest.webmanifest")
         self.assertEqual(status, 200)
-        self.assertEqual(manifest["short_name"], "CarryCart Custom")
-        self.assertTrue(manifest["icons"][0]["src"].startswith("/app-icon/192.png?v="))
+        self.assertEqual(json.loads(manifest)["short_name"], "CarryCart Custom")
+        self.assertTrue(json.loads(manifest)["icons"][0]["src"].startswith("/app-icon/192.png?v="))
         status, image = guest.get("/app-icon/512.png")
         self.assertEqual(status, 200)
         with Image.open(io.BytesIO(image)) as result:
