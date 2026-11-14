@@ -11,3 +11,6 @@
 
 /* Owner Studio: separate storefront and Android icon previews */
 .brand-preview{width:140px;height:140px;object-fit:contain;display:block;border:1px solid var(--line);border-radius:22px;background:#f7f8f2;padding:10px;margin-top:12px;box-shadow:0 6px 24px rgba(31,61,43,.08)}
+
+/* Keep Owner code sign-in visible on narrow Android screens. Customer sign-up remains in the sign-in dialog. */
+@media(max-width:490px){.topbar-inner{gap:8px}.nav-right{gap:5px}.nav-right .btn{min-height:38px;padding:8px 9px;font-size:.77rem;border-radius:10px}.nav-right [data-action="signup"]{display:none}.brand{font-size:1.16rem}.brand-icon{width:32px;height:32px}}
