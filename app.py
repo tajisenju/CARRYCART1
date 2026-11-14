@@ -645,6 +645,86 @@ class CarryCartApp:
                 if issue['required_role']!=ident.role:raise ApiError(403,'Another role must approve this shopping decision.')
                 self._resolve_issue(db,row,issue,ident.id,d.get('resolution'),d.get('replacement_product_id'))
                 return 200,{'message':'Shopping issue resolved. Totals updated if necessary.'},[]
+        if path=='/api/owner/overview' and method=='GET':
+            self._require(ident,('owner',))
+            with self._conn(ident.demo) as db:
+                customer_count=db.execute("SELECT COUNT(*) FROM users WHERE role='customer'").fetchone()[0]
+                newest=[dict(r) for r in db.execute(
+                    "SELECT id,name,email,active,created_at FROM users WHERE role='customer' ORDER BY id DESC LIMIT 6")]
+                total_orders=db.execute('SELECT COUNT(*) FROM orders').fetchone()[0]
+                needs_review=db.execute("SELECT COUNT(*) FROM orders WHERE status IN ('awaiting_approval','cancel_requested') OR requested_budget IS NOT NULL").fetchone()[0]
+                in_progress=db.execute("SELECT COUNT(*) FROM orders WHERE status NOT IN ('delivered','cancelled','collected')").fetchone()[0]
+                completed=db.execute("SELECT COUNT(*) FROM orders WHERE status IN ('delivered','collected')").fetchone()[0]
+                shop_total=db.execute("SELECT COUNT(*) FROM orders WHERE service='shop_for_me'").fetchone()[0]
+                shop_review=db.execute("""SELECT COUNT(*) FROM orders WHERE service='shop_for_me'
+                    AND (status IN ('awaiting_approval','cancel_requested') OR requested_budget IS NOT NULL)""").fetchone()[0]
+                return 200,{'customers':customer_count,'recent_signups':newest,'orders':total_orders,
+                    'needs_review':needs_review,'in_progress':in_progress,'completed':completed,
+                    'shop_for_me':shop_total,'shop_for_me_review':shop_review},[]
+        if path=='/api/owner/customers' and method=='GET':
+            self._require(ident,('owner',))
+            params=urllib.parse.parse_qs(env.get('QUERY_STRING',''))
+            try:page=int(params.get('page',['1'])[0])
+            except ValueError:raise ApiError(400,'Invalid customer page.')
+            if not 1<=page<=1000000:raise ApiError(400,'Invalid customer page.')
+            query=params.get('q',[''])[0].strip()[:100]
+            clause="u.role='customer'"
+            args=[]
+            if query:
+                literal=query.lower().replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+                clause+=" AND (LOWER(u.name) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\')"
+                args.extend(['%'+literal+'%']*2)
+            per_page=40
+            with self._conn(ident.demo) as db:
+                total=db.execute('SELECT COUNT(*) FROM users u WHERE '+clause,args).fetchone()[0]
+                rows=db.execute("""SELECT u.id,u.name,u.email,u.active,u.created_at,
+                    COUNT(o.id) AS order_count,
+                    COALESCE(SUM(CASE WHEN o.service='shop_for_me' THEN 1 ELSE 0 END),0) AS shop_for_me_count
+                    FROM users u LEFT JOIN orders o ON o.customer_id=u.id
+                    WHERE """+clause+""" GROUP BY u.id ORDER BY u.id DESC LIMIT ? OFFSET ?""",
+                    args+[per_page,(page-1)*per_page]).fetchall()
+                return 200,{'customers':[dict(r) for r in rows],'total':total,'page':page,
+                             'per_page':per_page,'pages':max(1,(total+per_page-1)//per_page)},[]
+        customer_orders=re.fullmatch(r'/api/owner/customers/(\d+)/orders',path)
+        if customer_orders and method=='GET':
+            self._require(ident,('owner',))
+            cid=int(customer_orders[1])
+            params=urllib.parse.parse_qs(env.get('QUERY_STRING',''))
+            try:page=int(params.get('page',['1'])[0])
+            except ValueError:raise ApiError(400,'Invalid order page.')
+            if not 1<=page<=1000000:raise ApiError(400,'Invalid order page.')
+            with self._conn(ident.demo) as db:
+                customer=db.execute("SELECT id,name,email,active,created_at FROM users WHERE id=? AND role='customer'",(cid,)).fetchone()
+                if not customer:raise ApiError(404,'Customer not found.')
+                total=db.execute('SELECT COUNT(*) FROM orders WHERE customer_id=?',(cid,)).fetchone()[0]
+                rows=db.execute("""SELECT o.*,u.name AS customer_name,d.name AS driver_name
+                    FROM orders o JOIN users u ON u.id=o.customer_id
+                    LEFT JOIN users d ON d.id=o.driver_id
+                    WHERE o.customer_id=? ORDER BY o.id DESC LIMIT 20 OFFSET ?""",(cid,(page-1)*20)).fetchall()
+                return 200,{'customer':dict(customer),'orders':[self._order_view(db,r,ident) for r in rows],
+                            'total':total,'page':page,'pages':max(1,(total+19)//20)},[]
+        if path=='/api/owner/shop-for-me' and method=='GET':
+            self._require(ident,('owner',))
+            params=urllib.parse.parse_qs(env.get('QUERY_STRING',''))
+            try:page=int(params.get('page',['1'])[0])
+            except ValueError:raise ApiError(400,'Invalid Shop for Me page.')
+            if not 1<=page<=1000000:raise ApiError(400,'Invalid Shop for Me page.')
+            group=params.get('status',['all'])[0]
+            filters={
+                'all':"o.service='shop_for_me'",
+                'review':"o.service='shop_for_me' AND (o.status IN ('awaiting_approval','cancel_requested') OR o.requested_budget IS NOT NULL)",
+                'active':"o.service='shop_for_me' AND o.status NOT IN ('delivered','collected','cancelled')",
+                'completed':"o.service='shop_for_me' AND o.status IN ('delivered','collected','cancelled')",
+            }
+            if group not in filters:raise ApiError(400,'Invalid Shop for Me filter.')
+            where=filters[group]
+            with self._conn(ident.demo) as db:
+                total=db.execute('SELECT COUNT(*) FROM orders o WHERE '+where).fetchone()[0]
+                rows=db.execute("""SELECT o.*,u.name AS customer_name,d.name AS driver_name
+                    FROM orders o JOIN users u ON u.id=o.customer_id LEFT JOIN users d ON d.id=o.driver_id
+                    WHERE """+where+""" ORDER BY o.id DESC LIMIT 25 OFFSET ?""",((page-1)*25,)).fetchall()
+                return 200,{'orders':[self._order_view(db,r,ident) for r in rows],'total':total,
+                            'page':page,'pages':max(1,(total+24)//25),'status':group},[]
         if path=='/api/owner/products' and method=='GET':
             self._require(ident,('owner',))
             with self._conn(ident.demo) as db:return 200,{'products':[dict(r) for r in db.execute('SELECT * FROM products ORDER BY id DESC')]},[]

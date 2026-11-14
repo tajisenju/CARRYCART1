@@ -135,3 +135,9 @@ The storefront, PWA and Android display name are now **RPF EATS**. The existing 
 ### Current RPF EATS Android testing build
 
 The test APK has been compiled by GitHub Actions and is packaged as `static/RPF-EATS-Android-Test.apk` (Android display name **RPF EATS**). The public download requires a successful Railway deployment of the commit containing the APK; use the verification workflow before sharing it. This is debug-signed and intended for testing only.
+
+## Owner Dashboard and customer registrations
+
+The private RPF EATS **Owner** code-only sign-in opens **Owner Dashboard** (no public owner registration). The dashboard shows total customer registrations, recent sign-ups, total orders, orders needing review, active/completed orders, and Shop for Me counts. The **Customers** tab lets the Owner search all registered customer names and email addresses, including customers who have never ordered, with paginated history. Passwords and Owner codes are not sent to the dashboard. The **Shop for Me** tab lists all requests with filters for review, active and completed jobs, and reuses existing approval, assignment, spending and shortage-resolution actions. Other Owner Studio tabs for Orders, Products, Drivers, Business Settings, Appearance and App Branding remain available.
+
+Customer sign-ups are saved in the persistent database and can be seen immediately on refresh. When Owner Studio is open, it also checks periodically for new registrations and updated business counts. It does **not** send email, SMS or push alerts to the Owner for every signup. Customer account and order endpoints remain scoped to the authenticated customer; Owner-only endpoints enforce the Owner role on the server.

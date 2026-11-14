@@ -14,3 +14,22 @@
 
 /* Keep Owner code sign-in visible on narrow Android screens. Customer sign-up remains in the sign-in dialog. */
 @media(max-width:490px){.topbar-inner{gap:8px}.nav-right{gap:5px}.nav-right .btn{min-height:38px;padding:8px 9px;font-size:.77rem;border-radius:10px}.nav-right [data-action="signup"]{display:none}.brand{font-size:1.16rem}.brand-icon{width:32px;height:32px}}
+
+/* Owner dashboard: customer registration records, Shop for Me queue and quick access. */
+.owner-dashboard .metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.owner-metric{appearance:none;text-align:left;cursor:pointer;font:inherit;color:inherit;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px}
+.owner-metric:hover{box-shadow:0 5px 22px #00000013;transform:translateY(-1px)}
+.owner-quicklinks,.owner-filter-tabs{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.owner-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:22px}
+.owner-activity-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e6eade;padding:10px 0}
+.owner-activity-row:last-child{border-bottom:0}
+.owner-activity-row>div{min-width:0;overflow-wrap:anywhere}
+.owner-activity-row b{overflow-wrap:anywhere}
+.owner-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;color:var(--deep);font-weight:700;font-size:.88rem}
+.owner-pagination .btn:disabled{opacity:.45;cursor:not-allowed}
+.owner-search .row{display:flex;gap:10px;align-items:center;margin-top:7px}
+.owner-search .row input{flex:1;min-width:0}
+.owner-search>label{display:block}
+.text-link{border:0;background:none;color:var(--green);text-decoration:underline;cursor:pointer;font:inherit;font-weight:700;padding:0}
+@media(max-width:1080px){.owner-dashboard .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-panels{grid-template-columns:1fr}}
+@media(max-width:490px){.owner-dashboard .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-metric{padding:14px 10px}.owner-metric strong{font-size:1.6rem}.owner-pagination{font-size:.77rem}.owner-pagination .btn{padding:8px 10px}.owner-search .row{flex-wrap:wrap}.owner-search .row input{width:100%;flex:0 0 100%}}
