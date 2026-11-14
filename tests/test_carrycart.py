@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from urllib.parse import urlsplit
 from http.cookies import SimpleCookie
 from pathlib import Path
 from wsgiref.util import setup_testing_defaults
@@ -17,7 +18,8 @@ class Client:
     def request(self, method, path, data=None, *, raw=None, csrf=True):
         body=raw if raw is not None else json.dumps(data or {}).encode()
         env={};setup_testing_defaults(env)
-        env.update(REQUEST_METHOD=method,PATH_INFO=path,CONTENT_LENGTH=str(len(body)),CONTENT_TYPE='image/png' if raw else 'application/json',HTTP_HOST='localhost:8000',SERVER_NAME='localhost',REMOTE_ADDR='127.0.0.1', **{'wsgi.input':io.BytesIO(body)})
+        parsed=urlsplit(path)
+        env.update(REQUEST_METHOD=method,PATH_INFO=parsed.path,QUERY_STRING=parsed.query,CONTENT_LENGTH=str(len(body)),CONTENT_TYPE='image/png' if raw else 'application/json',HTTP_HOST='localhost:8000',SERVER_NAME='localhost',REMOTE_ADDR='127.0.0.1', **{'wsgi.input':io.BytesIO(body)})
         if self.cookies:env['HTTP_COOKIE']='; '.join(f'{k}={v}' for k,v in self.cookies.items())
         if csrf and self.csrf:env['HTTP_X_CSRF_TOKEN']=self.csrf
         recorded={}
