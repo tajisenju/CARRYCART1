@@ -71,7 +71,7 @@ jobs:
           sha256sum static/CarryCart-Android-Test.apk
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add static/CarryCart-Android-Test.apk
+          git add -f static/CarryCart-Android-Test.apk
           if ! git diff --cached --quiet; then
             git commit -m 'Publish installable CarryCart Android test APK'
             git push origin HEAD:main
