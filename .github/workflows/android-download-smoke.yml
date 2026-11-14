@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'static/RPF-Android-Test.apk'
+      - '.github/workflows/android-download-smoke.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,10 +20,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --show-error --silent --retry 3 --retry-delay 5 --max-time 40 \
-            --output /tmp/RPF-Android-Test.apk \
-            https://carrycart-web-production.up.railway.app/static/RPF-Android-Test.apk
-          test -s /tmp/RPF-Android-Test.apk
-          cmp /tmp/RPF-Android-Test.apk static/RPF-Android-Test.apk
+          # Allow Railway's normal GitHub deployment to finish before checking the APK.
+          verified=0
+          for attempt in $(seq 1 24); do
+            if curl --fail --location --silent --max-time 30 \
+                --output /tmp/RPF-Android-Test.apk \
+                https://carrycart-web-production.up.railway.app/static/RPF-Android-Test.apk \
+                && test -s /tmp/RPF-Android-Test.apk \
+                && cmp -s /tmp/RPF-Android-Test.apk static/RPF-Android-Test.apk; then
+              verified=1
+              break
+            fi
+            sleep 5
+          done
+          test "$verified" = 1
           unzip -t /tmp/RPF-Android-Test.apk
           sha256sum /tmp/RPF-Android-Test.apk
