@@ -1,9 +1,9 @@
-name: Verify RPF Android APK download
+name: Verify RPF EATS Android APK download
 
 on:
   push:
     paths:
-      - 'static/RPF-Android-Test.apk'
+      - 'static/RPF-EATS-Android-Test.apk'
       - '.github/workflows/android-download-smoke.yml'
   workflow_dispatch:
 
@@ -24,15 +24,15 @@ jobs:
           verified=0
           for attempt in $(seq 1 24); do
             if curl --fail --location --silent --max-time 30 \
-                --output /tmp/RPF-Android-Test.apk \
-                https://carrycart-web-production.up.railway.app/static/RPF-Android-Test.apk \
-                && test -s /tmp/RPF-Android-Test.apk \
-                && cmp -s /tmp/RPF-Android-Test.apk static/RPF-Android-Test.apk; then
+                --output /tmp/RPF-EATS-Android-Test.apk \
+                https://carrycart-web-production.up.railway.app/static/RPF-EATS-Android-Test.apk \
+                && test -s /tmp/RPF-EATS-Android-Test.apk \
+                && cmp -s /tmp/RPF-EATS-Android-Test.apk static/RPF-EATS-Android-Test.apk; then
               verified=1
               break
             fi
             sleep 5
           done
           test "$verified" = 1
-          unzip -t /tmp/RPF-Android-Test.apk
-          sha256sum /tmp/RPF-Android-Test.apk
+          unzip -t /tmp/RPF-EATS-Android-Test.apk
+          sha256sum /tmp/RPF-EATS-Android-Test.apk

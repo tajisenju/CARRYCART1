@@ -1,9 +1,9 @@
-name: Build signed RPF Android APK
+name: Build signed RPF EATS Android APK
 on:
   workflow_dispatch:
     inputs:
       website_url:
-        description: 'Production RPF HTTPS URL (e.g. https://carrycart.example)'
+        description: 'Production RPF EATS HTTPS URL (e.g. https://carrycart.example)'
         required: true
         type: string
 permissions:
@@ -71,6 +71,6 @@ jobs:
       - name: Upload signed APK for owner review
         uses: actions/upload-artifact@v4
         with:
-          name: RPF-signed-Android-APK
+          name: RPF-EATS-signed-Android-APK
           path: android-wrapper/app/build/outputs/apk/release/app-release.apk
           retention-days: 30

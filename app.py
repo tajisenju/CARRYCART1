@@ -35,7 +35,7 @@ ROUND = decimal.ROUND_HALF_UP
 EMAIL_RX = re.compile(r'^[^\s@]{1,100}@[^\s@]{1,200}\.[^\s@]{2,}$')
 STATES = ('awaiting_approval','preparing_pickup','ready_for_pickup','collected','awaiting_assignment','offered','assigned','en_route_pickup','shopping','picked_up','out_for_delivery','delivered','cancel_requested','cancelled')
 SETTINGS_DEFAULT = {
-    'business_name':'RPF', 'tagline':'Local finds, delivered.',
+    'business_name':'RPF EATS', 'tagline':'Local finds, delivered.',
     'store_message':'Discover the good stuff right in your community.',
     'primary_color':'#376b56', 'accent_color':'#df9868', 'background_color':'#fffaf1',
     'logo_url':'', 'app_icon_url':'', 'cover_url':'', 'photo_layout':[],
@@ -226,9 +226,10 @@ class CarryCartApp:
             if 'status' not in item_cols:conn.execute("ALTER TABLE order_items ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
             for k,v in SETTINGS_DEFAULT.items():
                 conn.execute('INSERT OR IGNORE INTO settings VALUES (?,?)',(k,json.dumps(v)))
-            # Rename only untouched legacy default; preserve owner-customized business names.
-            conn.execute('UPDATE settings SET value=? WHERE name=? AND value=?',
-                         (json.dumps('RPF'),'business_name',json.dumps('CarryCart')))
+            # Update only the previous built-in brand names; keep owner-customized names.
+            for old_brand in ('CarryCart', 'RPF'):
+                conn.execute('UPDATE settings SET value=? WHERE name=? AND value=?',
+                             (json.dumps('RPF EATS'),'business_name',json.dumps(old_brand)))
 
     def _seed_demo(self):
         with self._conn(True) as db:
@@ -426,7 +427,7 @@ class CarryCartApp:
             draw=ImageDraw.Draw(canvas)
             pad=max(1,size//5)
             draw.rounded_rectangle((pad,pad,size-pad,size-pad),radius=max(2,size//10),outline='white',width=max(2,size//24))
-            draw.text((size//2,size//2),'R',anchor='mm',fill='white',stroke_width=max(1,size//75),stroke_fill='white')
+            draw.text((size//2,size//2),'RE',anchor='mm',fill='white',stroke_width=max(1,size//75),stroke_fill='white')
         output=io.BytesIO()
         canvas.convert('RGB').save(output,format='PNG')
         return output.getvalue()
@@ -439,9 +440,9 @@ class CarryCartApp:
         method=env.get('REQUEST_METHOD','GET').upper();path=urllib.parse.unquote(env.get('PATH_INFO','/'))
         if method=='GET' and path in ('/','/index.html'):
             return self._file(self.root/'static'/'index.html')
-        # Previously shared CarryCart APK links point to the renamed RPF app.
-        if method=='GET' and path=='/static/CarryCart-Android-Test.apk':
-            return 302,b'',[('Location','/static/RPF-Android-Test.apk'),('Cache-Control','no-store')]
+        # Redirect earlier APK URLs to the renamed RPF EATS test APK.
+        if method=='GET' and path in ('/static/CarryCart-Android-Test.apk','/static/RPF-Android-Test.apk'):
+            return 302,b'',[('Location','/static/RPF-EATS-Android-Test.apk'),('Cache-Control','no-store')]
         if method=='GET' and path.startswith('/static/'):
             rel=path.removeprefix('/static/')
             root=(self.root/'static').resolve();file=(root/rel).resolve()

@@ -1,4 +1,4 @@
-name: Build RPF Android Test APK
+name: Build RPF EATS Android Test APK
 
 on:
   push:
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Check out RPF source
+      - name: Check out RPF EATS source
         uses: actions/checkout@v4
 
       - name: Prepare Java
@@ -46,18 +46,18 @@ jobs:
           curl --fail --location --show-error --silent --retry 3 --retry-delay 5 --max-time 25 \
             https://carrycart-web-production.up.railway.app/api/health
 
-      - name: Wait for RPF branding on the live site
+      - name: Wait for RPF EATS branding on the live site
         shell: bash
         run: |
           set -euo pipefail
           for attempt in $(seq 1 18); do
             if curl --fail --location --show-error --silent --max-time 20 https://carrycart-web-production.up.railway.app/api/config \
-              | python -c 'import json,sys; x=json.load(sys.stdin); sys.exit(0 if x.get("settings",{}).get("business_name")=="RPF" else 1)'; then
+              | python -c 'import json,sys; x=json.load(sys.stdin); sys.exit(0 if x.get("settings",{}).get("business_name")=="RPF EATS" else 1)'; then
               exit 0
             fi
             sleep 5
           done
-          echo 'RPF branding is not live yet' >&2
+          echo 'RPF EATS branding is not live yet' >&2
           exit 1
 
       - name: Generate phone launcher icon from Owner Studio
@@ -80,22 +80,22 @@ jobs:
       - name: Upload private APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RPF-Android-Test-APK
+          name: RPF-EATS-Android-Test-APK
           path: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
 
-      - name: Publish test APK to RPF website source
+      - name: Publish test APK to RPF EATS website source
         shell: bash
         run: |
           set -euo pipefail
           cp android-wrapper/app/build/outputs/apk/debug/app-debug.apk \
-            static/RPF-Android-Test.apk
-          sha256sum static/RPF-Android-Test.apk
+            static/RPF-EATS-Android-Test.apk
+          sha256sum static/RPF-EATS-Android-Test.apk
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f static/RPF-Android-Test.apk
+          git add -f static/RPF-EATS-Android-Test.apk
           if ! git diff --cached --quiet; then
-            git commit -m 'Publish installable RPF Android test APK'
+            git commit -m 'Publish installable RPF EATS Android test APK'
             git restore -- android-wrapper/app/src/main/AndroidManifest.xml
             git pull --rebase origin main
             git push origin HEAD:main

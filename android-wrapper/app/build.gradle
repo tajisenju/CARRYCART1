@@ -6,7 +6,7 @@ def releaseKeyPassword = System.getenv('CARRYCART_RELEASE_STORE_PASSWORD')
 def releaseKeyAlias = System.getenv('CARRYCART_RELEASE_KEY_ALIAS')
 def releaseAliasPassword = System.getenv('CARRYCART_RELEASE_KEY_PASSWORD')
 def releaseSigningReady = [releaseKeyFile, releaseKeyPassword, releaseKeyAlias, releaseAliasPassword].every { it != null && !it.isBlank() }
-if (!website.startsWith('https://')) throw new GradleException('CarryCart requires an HTTPS website URL')
+if (!website.startsWith('https://')) throw new GradleException('RPF EATS requires an HTTPS website URL')
 
 android {
   namespace 'com.carrycart.mobile'
@@ -15,8 +15,8 @@ android {
     applicationId 'com.carrycart.mobile'
     minSdk 26
     targetSdk 35
-    versionCode 2
-    versionName '1.1.0'
+    versionCode 3
+    versionName '1.2.0'
     buildConfigField 'String', 'CARRYCART_WEB_URL', '"' + website + '"'
   }
   buildFeatures { buildConfig true }

@@ -1,4 +1,4 @@
-# RPF public website and Android release guide
+# RPF EATS public website and Android release guide
 
 ## Important release status
 This project is packaged for deployment, **not yet hosted**. No live URL or signed APK is included. Do not accept real orders until the production readiness checks are complete.
@@ -31,9 +31,9 @@ Railway is an example; another Docker-capable Python host with durable storage w
    - `CARRYCART_STORE_PASSWORD`
    - `CARRYCART_KEY_ALIAS`
    - `CARRYCART_KEY_PASSWORD`
-4. On GitHub Actions select **Build signed RPF Android APK** → Run workflow, and provide your verified HTTPS website URL.
+4. On GitHub Actions select **Build signed RPF EATS Android APK** → Run workflow, and provide your verified HTTPS website URL.
 5. Download the private build artifact and verify that it is a signed release APK (not a debug/unsigned build). Test it on real Android devices, including login, checkout, photo upload, notification behavior, foreground location, session handling, and Back navigation.
-6. Upload the approved APK to **your own HTTPS downloads host** and add a public `Download RPF for Android` hyperlink on the website. Record version, package ID and signing key securely. Use the **same signing key** for future updates.
+6. Upload the approved APK to **your own HTTPS downloads host** and add a public `Download RPF EATS for Android` hyperlink on the website. Record version, package ID and signing key securely. Use the **same signing key** for future updates.
 
 The GitHub Actions workflow is only a prepared release path; it has **not** been run or proven to produce a signed APK in this environment, and it needs your real HTTPS URL and release keystore.
 

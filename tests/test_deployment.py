@@ -9,19 +9,24 @@ from app import CarryCartApp
 
 
 class ProductionConfigTests(unittest.TestCase):
-    def test_old_apk_download_link_redirects_to_rpf(self):
+    def test_old_apk_download_links_redirect_to_rpf_eats(self):
         with tempfile.TemporaryDirectory() as tmp:
             app=CarryCartApp(root=tmp,demo_enabled=False,production=False)
             status,body,headers=app.dispatch({
                 'REQUEST_METHOD':'GET','PATH_INFO':'/static/CarryCart-Android-Test.apk'
             })
             self.assertEqual(status,302)
-            self.assertEqual(dict(headers)['Location'],'/static/RPF-Android-Test.apk')
+            self.assertEqual(dict(headers)['Location'],'/static/RPF-EATS-Android-Test.apk')
+            status2,_,headers2=app.dispatch({
+                'REQUEST_METHOD':'GET','PATH_INFO':'/static/RPF-Android-Test.apk'
+            })
+            self.assertEqual(status2,302)
+            self.assertEqual(dict(headers2)['Location'],'/static/RPF-EATS-Android-Test.apk')
 
-    def test_android_app_label_is_rpf(self):
+    def test_android_app_label_is_rpf_eats(self):
         root=Path(__file__).resolve().parents[1]
         text=(root/'android-wrapper/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
-        self.assertIn('android:label="RPF"',text)
+        self.assertIn('android:label="RPF EATS"',text)
 
     def test_production_uses_persistent_volume_and_disables_demo(self):
         with tempfile.TemporaryDirectory() as temp:

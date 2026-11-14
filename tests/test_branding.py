@@ -30,14 +30,14 @@ class BrandingTests(unittest.TestCase):
         self.assertEqual(status, 201)
         source = uploaded["url"]
         status, updated = self.owner.patch("/api/owner/settings", {
-            "business_name": "RPF Custom", "logo_url": source, "app_icon_url": source
+            "business_name": "RPF EATS Custom", "logo_url": source, "app_icon_url": source
         })
         self.assertEqual(status, 200)
         self.assertEqual(updated["settings"]["app_icon_url"], source)
         guest = Client(self.app)
         status, manifest = guest.get("/manifest.webmanifest")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(manifest)["short_name"], "RPF Custom")
+        self.assertEqual(json.loads(manifest)["short_name"], "RPF EATS Custom")
         self.assertTrue(json.loads(manifest)["icons"][0]["src"].startswith("/app-icon/192.png?v="))
         status, image = guest.get("/app-icon/512.png")
         self.assertEqual(status, 200)
@@ -65,7 +65,7 @@ class BrandingTests(unittest.TestCase):
             db.execute("UPDATE settings SET value=? WHERE name='business_name'",(json.dumps('CarryCart'),))
         self.app._init_db(self.app.dbpath)
         with self.app._conn() as db:
-            self.assertEqual(self.app._settings(db)['business_name'], 'RPF')
+            self.assertEqual(self.app._settings(db)['business_name'], 'RPF EATS')
             db.execute("UPDATE settings SET value=? WHERE name='business_name'",(json.dumps('My Own Brand'),))
         self.app._init_db(self.app.dbpath)
         with self.app._conn() as db:

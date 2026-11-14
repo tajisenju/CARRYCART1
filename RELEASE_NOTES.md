@@ -1,4 +1,4 @@
-# RPF local development handoff — v1.0
+# RPF EATS local development handoff — v1.0
 
 ## Delivered
 
@@ -6,7 +6,7 @@
 - Separate customer, driver, and owner access; secure CLI owner bootstrap
 - Public listings and stock, baskets, pickup or delivery checkout and server-validated JMD pricing/tax
 - Owner-controlled pricing, approval, driver assignments, GPS setting, proof-of-delivery and storefront design
-- Optional Shop for Me limited to RPF listings; delivery-only, owner-approved budgets, funding choices, shopping receipts and out-of-stock decisions
+- Optional Shop for Me limited to RPF EATS listings; delivery-only, owner-approved budgets, funding choices, shopping receipts and out-of-stock decisions
 - Company driver accounts; job accept/decline or direct assignment, status and photo/PIN confirmation
 - Customer order history, status changes, cancellation requests, and foreground location updates when enabled
 - Separate fictional demo SQLite database; demo logins disabled in production
