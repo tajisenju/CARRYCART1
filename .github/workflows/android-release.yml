@@ -48,6 +48,15 @@ jobs:
           set -euo pipefail
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/carrycart-release.jks"
           chmod 600 "$RUNNER_TEMP/carrycart-release.jks"
+      - name: Generate phone launcher icon from Owner Studio
+        env:
+          SITE: ${{ inputs.website_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install 'Pillow>=11,<13'
+          python ../scripts/generate_launcher_icons.py "${SITE%/}"
+
       - name: Assemble signed release APK
         env:
           SITE: ${{ inputs.website_url }}

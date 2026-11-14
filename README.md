@@ -118,3 +118,9 @@ A test APK built from the Android wrapper source is available in the repository 
 `https://carrycart-web-production.up.railway.app/static/CarryCart-Android-Test.apk`
 
 This is a **debug-signed test build**, not a production release. It opens the live CarryCart website inside an Android WebView; do not distribute it commercially as a final signed release. A permanent release signing key, on-device acceptance testing and production readiness checks are still required.
+
+## Owner Studio app branding
+
+Owner Studio → **App Branding** allows only the owner to upload a logo for the in-app storefront and, separately, an icon for the Android launcher. Images are validated (PNG, JPEG, WebP, 5 MB maximum) and stored on the persistent volume. Publishing the storefront logo updates branding inside the web app. The PWA manifest and icon endpoints update to the selected icon.
+
+The Android home-screen icon is **embedded in each APK**; it cannot change on already-installed Android apps from a website setting alone. After saving the Android icon, use the **Open Android APK builder** link in Owner Studio and run the workflow to compile the new icon into a new Android test APK. Install the new APK on the device. A final commercial APK still requires a permanent release signing key.

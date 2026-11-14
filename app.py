@@ -38,7 +38,7 @@ SETTINGS_DEFAULT = {
     'business_name':'CarryCart', 'tagline':'Local finds, delivered.',
     'store_message':'Discover the good stuff right in your community.',
     'primary_color':'#376b56', 'accent_color':'#df9868', 'background_color':'#fffaf1',
-    'logo_url':'', 'cover_url':'', 'photo_layout':[],
+    'logo_url':'', 'app_icon_url':'', 'cover_url':'', 'photo_layout':[],
     'tax_rate':'0', 'delivery_method':'flat', 'flat_delivery_fee':0, 'shop_service_fee':0,
     'distance_base_fee':0, 'distance_per_km':0, 'store_lat':None, 'store_lng':None,
     'shop_for_me_enabled':True, 'shop_funding_company':True, 'shop_funding_customer':True,
@@ -398,6 +398,36 @@ class CarryCartApp:
         digest=hmac.new(self.secret,f'{row["id"]}:{row["proof_salt"]}'.encode(),hashlib.sha256).digest()
         return f'{int.from_bytes(digest[:4],"big")%1000000:06d}'
 
+    def _app_icon_png(self,size):
+        """Render the owner-selected logo as a safe square PNG for PWA and Android builds."""
+        from PIL import Image, ImageDraw, ImageOps
+        with self._conn() as db:
+            settings=self._settings(db)
+        source=settings.get('app_icon_url') or settings.get('logo_url') or ''
+        canvas=Image.new('RGBA',(size,size),settings.get('primary_color','#376b56'))
+        name=source.split('/')[-1]
+        if source.startswith('/media/public/') and re.fullmatch(r'[0-9a-f]{40}\.(jpg|png|webp)',name):
+            file=self.instance/'uploads'/'public'/name
+            if file.is_file():
+                try:
+                    with Image.open(file) as opened:
+                        uploaded=ImageOps.contain(opened.convert('RGBA'),(int(size*.86),int(size*.86)),method=Image.Resampling.LANCZOS)
+                    canvas.alpha_composite(uploaded,((size-uploaded.width)//2,(size-uploaded.height)//2))
+                except (OSError,ValueError):
+                    source=''
+            else:
+                source=''
+        else:
+            source=''
+        if not source:
+            draw=ImageDraw.Draw(canvas)
+            pad=max(1,size//5)
+            draw.rounded_rectangle((pad,pad,size-pad,size-pad),radius=max(2,size//10),outline='white',width=max(2,size//24))
+            draw.text((size//2,size//2),'C',anchor='mm',fill='white',stroke_width=max(1,size//75),stroke_fill='white')
+        output=io.BytesIO()
+        canvas.convert('RGB').save(output,format='PNG')
+        return output.getvalue()
+
     def _file(self,path,content_type='text/html; charset=utf-8',public=False):
         if not path.is_file():raise ApiError(404,'File not found.')
         return 200,path.read_bytes(),[('Content-Type',content_type),('Cache-Control','public, max-age=3600' if public else 'no-store')]
@@ -412,7 +442,22 @@ class CarryCartApp:
             if not file.is_relative_to(root):raise ApiError(403,'Forbidden.')
             return self._file(file,mimetypes.guess_type(file.name)[0] or 'application/octet-stream',public=True)
         if method=='GET' and path=='/manifest.webmanifest':
-            return self._file(self.root/'static'/'manifest.webmanifest','application/manifest+json')
+            with self._conn() as db:
+                settings=self._settings(db)
+            fingerprint=hashlib.sha256((settings.get('app_icon_url') or settings.get('logo_url') or 'default').encode()).hexdigest()[:12]
+            manifest={
+                'name': settings['business_name']+' — '+settings['tagline'],
+                'short_name':settings['business_name'][:24],
+                'description':'Shop local, choose pickup or delivery.',
+                'start_url':'/','scope':'/','display':'standalone',
+                'background_color':settings['background_color'],'theme_color':settings['primary_color'],
+                'icons':[{'src':f'/app-icon/{size}.png?v={fingerprint}','sizes':f'{size}x{size}',
+                          'type':'image/png','purpose':'any maskable'} for size in (192,512)]
+            }
+            return 200,manifest,[('Content-Type','application/manifest+json'),('Cache-Control','no-store')]
+        match_icon=re.fullmatch(r'/app-icon/(192|512)\.png',path)
+        if method=='GET' and match_icon:
+            return 200,self._app_icon_png(int(match_icon[1])),[('Content-Type','image/png'),('Cache-Control','no-store')]
         if method=='GET' and path=='/sw.js':return self._file(self.root/'static'/'sw.js','text/javascript')
         if method=='GET' and path=='/api/health':return 200,{'status':'ok'},[]
         ident=self._identity(env)
@@ -877,7 +922,7 @@ class CarryCartApp:
                 if not isinstance(v,str) or len(v)>350 or len(v.strip())<1:raise ApiError(400,f'Invalid {k}.')
             elif k in ('primary_color','accent_color','background_color'):
                 if not isinstance(v,str) or not re.fullmatch('#[0-9a-fA-F]{6}',v):raise ApiError(400,'Choose a valid hex color.')
-            elif k in ('logo_url','cover_url'):
+            elif k in ('logo_url','app_icon_url','cover_url'):
                 if not isinstance(v,str) or (v and not self._public_image_url(v)):raise ApiError(400,'Invalid image URL.')
             elif k=='photo_layout':
                 if not isinstance(v,list) or len(v)>12:raise ApiError(400,'Maximum 12 storefront photos.')
