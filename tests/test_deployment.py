@@ -23,6 +23,19 @@ class ProductionConfigTests(unittest.TestCase):
             self.assertEqual(status2,302)
             self.assertEqual(dict(headers2)['Location'],'/static/RPF-EATS-Android-Test.apk')
 
+    def test_owner_sign_in_assets_are_fresh(self):
+        root=Path(__file__).resolve().parents[1]
+        html=(root/'static/index.html').read_text(encoding='utf-8')
+        js=(root/'static/app.js').read_text(encoding='utf-8')
+        self.assertIn('/static/app.js?v=owner-code-fix-20261114',html)
+        self.assertIn("m.type==='login'&&m.role==='owner'",js)
+        self.assertIn("get('owner')==='1'",js)
+        with tempfile.TemporaryDirectory() as tmp:
+            app=CarryCartApp(root=root,demo_enabled=False,production=False)
+            status,_,headers=app.dispatch({'REQUEST_METHOD':'GET','PATH_INFO':'/static/app.js'})
+            self.assertEqual(status,200)
+            self.assertEqual(dict(headers)['Cache-Control'],'no-store')
+
     def test_android_app_label_is_rpf_eats(self):
         root=Path(__file__).resolve().parents[1]
         text=(root/'android-wrapper/app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')

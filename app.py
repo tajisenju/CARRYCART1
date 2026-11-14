@@ -504,7 +504,7 @@ class CarryCartApp:
             rel=path.removeprefix('/static/')
             root=(self.root/'static').resolve();file=(root/rel).resolve()
             if not file.is_relative_to(root):raise ApiError(403,'Forbidden.')
-            return self._file(file,mimetypes.guess_type(file.name)[0] or 'application/octet-stream',public=True)
+            return self._file(file,mimetypes.guess_type(file.name)[0] or 'application/octet-stream',public=rel not in ('app.js','styles.css'))
         if method=='GET' and path=='/manifest.webmanifest':
             with self._conn() as db:
                 settings=self._settings(db)
