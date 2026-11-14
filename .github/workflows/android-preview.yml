@@ -1,0 +1,70 @@
+name: Build CarryCart Android Test APK
+
+on:
+  push:
+    paths:
+      - '.github/workflows/android-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out CarryCart source
+        uses: actions/checkout@v4
+
+      - name: Prepare Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Check the HTTPS backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --show-error --silent --retry 3 --retry-delay 5 --max-time 25 \
+            https://carrycart-web-production.up.railway.app/api/health
+
+      - name: Compile installable Android test APK
+        working-directory: android-wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleDebug \
+            -PcarrycartUrl=https://carrycart-web-production.up.railway.app
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload private APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarryCart-Android-Test-APK
+          path: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Publish test APK to CarryCart website source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp android-wrapper/app/build/outputs/apk/debug/app-debug.apk \
+            static/CarryCart-Android-Test.apk
+          sha256sum static/CarryCart-Android-Test.apk
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add static/CarryCart-Android-Test.apk
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish installable CarryCart Android test APK'
+            git push origin HEAD:main
+          fi
