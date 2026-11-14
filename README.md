@@ -110,3 +110,11 @@ See [`android-wrapper/README.md`](android-wrapper/README.md). A ready-to-configu
 - `Dockerfile`, `railway.json` – deployment configuration for a Python-compatible container host
 - `DEPLOYMENT.md` – full website and Android release instructions
 - `.github/workflows/android-release.yml` – signed APK build workflow requiring private signing secrets
+
+## Android test APK (debug-signed)
+
+A test APK built from the Android wrapper source is available in the repository at `static/CarryCart-Android-Test.apk`. Once this source revision is deployed, the direct HTTPS download URL is:
+
+`https://carrycart-web-production.up.railway.app/static/CarryCart-Android-Test.apk`
+
+This is a **debug-signed test build**, not a production release. It opens the live CarryCart website inside an Android WebView; do not distribute it commercially as a final signed release. A permanent release signing key, on-device acceptance testing and production readiness checks are still required.
