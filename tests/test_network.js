@@ -30,12 +30,16 @@ test('captive portal HTML and timeouts produce useful errors',async()=>{
 test('body read interruptions recover for GET and never duplicate POST',async()=>{
  let calls=0;const h=harness(async()=>{calls++;return calls===1?{ok:true,headers:new Headers({'content-type':'application/json'}),json:async()=>{throw TypeError('body interrupted');}}:json({ok:true});});assert.equal((await h.api('/api/me')).ok,true);assert.equal(calls,2);
 });
-const meta={version_code:4,version_name:'1.3.0',apk_url:'/static/RPF-EATS-Android-Test.apk',sha256:'a'.repeat(64)};
-test('Settings detects native updates and rejects redirected or malformed metadata',async()=>{
- const old=harness(async()=>json(meta),'Mozilla RpfEatsAndroid/1.2.0 (3)');await old.checkAppUpdates();assert.match(old.appUpdatesPanel(),/Install Android update/);assert.match(old.appUpdatesPanel(),/\.apk\?v=4&amp;build=aaaaaaaaaaaa/);
- const current=harness(async()=>json(meta),'Mozilla RpfEatsAndroid/1.3.0 (4)');await current.checkAppUpdates();assert.match(current.appUpdate.message,/up to date/);assert.doesNotMatch(current.appUpdatesPanel(),/Install Android update/);
- const bad=harness(async()=>json({...meta,apk_url:'https://evil.test/app.apk'}));await bad.checkAppUpdates();assert.equal(bad.appUpdate.meta,null);assert.match(bad.appUpdate.message,/unavailable/);
+const stores={enabled:true,google_play_url:'https://play.google.com/store/apps/details?id=com.carrycart.mobile',app_store_url:'https://apps.apple.com/us/app/rpf-eats/id123456789'};
+test('Settings stays disabled until both official store listings are confirmed',async()=>{
+ for(const status of [{enabled:false}, {...stores,enabled:false}, {...stores,app_store_url:null}, {...stores,google_play_url:'https://evil.test/app'}]){
+  const h=harness(async()=>json(status));await h.checkAppUpdates();assert.equal(h.appUpdate.stores.enabled,false);assert.match(h.appUpdate.message,/published in both/);assert.doesNotMatch(h.appUpdatesPanel(),/Update in Google Play|Update in App Store/);assert.match(h.appUpdatesPanel(),/disabled>Update app<\/button>/);
+ }
+ const enabled=harness(async()=>json(stores));await enabled.checkAppUpdates();assert.equal(enabled.appUpdate.stores.enabled,true);assert.match(enabled.appUpdatesPanel(),/Update in Google Play/);assert.match(enabled.appUpdatesPanel(),/Update in App Store/);assert.doesNotMatch(enabled.appUpdatesPanel(),/Install Android update/);
+});
+test('disabled update handler cannot bypass the store gate or refresh the app',async()=>{
+ const h=harness(async()=>json({enabled:false}));await assert.rejects(h.refreshAppScreens(),/published in both/);assert.equal(h.destination(),null);assert.equal(h.saved.size,0);
 });
 test('screen update preserves the user basket and owner URL without clearing cookies',async()=>{
- const h=harness(async()=>json({}));h.S.user={id:7};h.S.cart={3:2};await h.refreshAppScreens();assert.equal(JSON.parse(h.saved.get('rpf-refresh-cart')).cart['3'],2);assert.match(h.destination(),/owner=1/);assert.match(h.destination(),/app_update=/);
+ const h=harness(async()=>json(stores));h.S.user={id:7};h.S.cart={3:2};await h.refreshAppScreens();assert.equal(JSON.parse(h.saved.get('rpf-refresh-cart')).cart['3'],2);assert.match(h.destination(),/owner=1/);assert.match(h.destination(),/app_update=/);
 });

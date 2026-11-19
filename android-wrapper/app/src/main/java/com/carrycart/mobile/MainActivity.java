@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private String geoOrigin;
     private Uri site;
     private String retryUrl;
+    private String failedUrl;
     private boolean loadFailed;
 
     @Override public void onCreate(Bundle savedInstanceState) {
@@ -90,6 +91,8 @@ public class MainActivity extends Activity {
             if (BuildConfig.DEBUG) Log.d("RpfEatsWeb", "Retry " + Uri.parse(target).getPath());
             // Cancel the old provisional/error-page load before starting another request.
             web.stopLoading();
+            loadFailed = false;
+            failedUrl = null;
             errorPanel.setVisibility(View.GONE);
             web.setVisibility(View.VISIBLE);
             web.loadUrl(target);
@@ -123,6 +126,7 @@ public class MainActivity extends Activity {
 
     private void showLoadError(String message) {
         loadFailed = true;
+        failedUrl = retryUrl;
         errorMessage.setText(message);
         errorPanel.setVisibility(View.VISIBLE);
         if (web != null) web.setVisibility(View.INVISIBLE);
@@ -159,9 +163,17 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageStarted(WebView view,String url,Bitmap favicon) {
-                if (isTrustedSite(Uri.parse(url))) retryUrl = url;
+                Uri started = Uri.parse(url);
+                boolean trusted = isTrustedSite(started);
+                if (trusted) retryUrl = url;
                 if (BuildConfig.DEBUG) Log.d("RpfEatsWeb", "Started " + Uri.parse(url).getPath());
+                // WebView can deliver HTTP errors before onPageStarted. Keep that error
+                // visible until Retry or a different trusted page starts navigating.
+                if (loadFailed && (!trusted || (failedUrl != null &&
+                        Uri.parse(failedUrl).buildUpon().fragment(null).build().equals(
+                                started.buildUpon().fragment(null).build())))) return;
                 loadFailed = false;
+                failedUrl = null;
                 errorPanel.setVisibility(View.GONE);
                 view.setVisibility(View.VISIBLE);
             }

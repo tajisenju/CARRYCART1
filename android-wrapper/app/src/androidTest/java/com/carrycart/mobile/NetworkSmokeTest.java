@@ -59,7 +59,9 @@ public class NetworkSmokeTest {
         }
         AtomicReference<String> state = new AtomicReference<>();
         instrumentation.runOnMainSync(() -> state.set("url=" + web.getUrl() +
-            ", progress=" + web.getProgress() + ", title=" + web.getTitle()));
+            ", originalUrl=" + web.getOriginalUrl() + ", progress=" + web.getProgress() +
+            ", panelVisibility=" + activity.findViewById(MainActivity.ERROR_PANEL_ID).getVisibility() +
+            ", title=" + web.getTitle()));
         fail("Main-frame HTTP error did not show the native Retry screen: " + state.get());
     }
 

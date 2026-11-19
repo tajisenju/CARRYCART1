@@ -31,30 +31,36 @@ async function api(path,{method='GET',data,raw}={}){
   }finally{clearTimeout(timeout);}
  }
 }
-const appUpdate={checking:false,message:'',meta:null};
+const UPDATE_LOCKED='Updates will be available after RPF EATS is published in both Google Play and Apple’s App Store.';
+const appUpdate={checking:false,message:'',stores:{enabled:false,google_play_url:null,app_store_url:null}};
 function installedAndroidVersion(){const match=navigator.userAgent.match(/RpfEatsAndroid\/([^\s]+) \((\d+)\)/);return match?{name:match[1],code:Number(match[2])}:null;}
+async function loadStoreUpdateStatus(){
+ appUpdate.stores={enabled:false,google_play_url:null,app_store_url:null};
+ try{
+  const status=await api('/api/app-updates');
+  const play=new URL(status.google_play_url),apple=new URL(status.app_store_url);
+  if(status.enabled===true&&play.protocol==='https:'&&play.hostname==='play.google.com'&&play.pathname==='/store/apps/details'&&play.searchParams.get('id')==='com.carrycart.mobile'&&!play.username&&!play.password&&(!play.port||play.port==='443')&&apple.protocol==='https:'&&apple.hostname==='apps.apple.com'&&/\/id\d+\/?$/.test(apple.pathname)&&!apple.username&&!apple.password&&(!apple.port||apple.port==='443'))appUpdate.stores={enabled:true,google_play_url:play.href,app_store_url:apple.href};
+ }catch(e){}
+ return appUpdate.stores;
+}
 function appUpdatesPanel(){
- const current=installedAndroidVersion(),latest=appUpdate.meta;
- const newer=latest&&(!current||latest.version_code>current.code);
- return `<div class="panel"><h3>App updates</h3><p>Get the latest RPF EATS screens and fixes here. Website updates do not need another APK.</p>${current?`<p class="tiny muted">Installed Android app: ${esc(current.name)}</p>`:''}<p role="status" aria-live="polite">${esc(appUpdate.message)}</p><div class="btnrow"><button type="button" class="btn" data-action="check-updates" ${appUpdate.checking?'disabled':''}>${appUpdate.checking?'Checking…':'Check for updates'}</button><button type="button" class="btn alt" data-action="refresh-app">Update app screens</button>${newer?`<a class="btn alt" href="/static/RPF-EATS-Android-Test.apk?v=${latest.version_code}&amp;build=${latest.sha256.slice(0,12)}" download>Install Android update</a>`:''}</div><p class="help">Save any unfinished edits before refreshing. Android app updates open the download and installation screen and require your approval. Older test APKs may require one reinstall because their signing key changed; customers, orders and branding stay on the server.</p></div>`;
+ const current=installedAndroidVersion(),stores=appUpdate.stores;
+ return `<div class="panel"><h3>App updates</h3><p>${stores.enabled?'Both store listings are available. Check your store for the latest app version.':UPDATE_LOCKED}</p>${current?`<p class="tiny muted">Installed Android app: ${esc(current.name)}</p>`:''}<p role="status" aria-live="polite">${esc(appUpdate.message)}</p><div class="btnrow"><button type="button" class="btn" data-action="check-updates" ${!stores.enabled||appUpdate.checking?'disabled':''}>${appUpdate.checking?'Checking…':'Check for updates'}</button><button type="button" class="btn alt" data-action="refresh-app" ${!stores.enabled?'disabled':''}>Update app screens</button>${stores.enabled?`<a class="btn alt" href="${esc(stores.google_play_url)}" target="_blank" rel="noopener noreferrer">Update in Google Play</a><a class="btn alt" href="${esc(stores.app_store_url)}" target="_blank" rel="noopener noreferrer">Update in App Store</a>`:'<button type="button" class="btn alt" disabled>Update app</button>'}</div>${stores.enabled?'<p class="help">Save unfinished edits before refreshing screens. Android and iPhone app installations and updates are managed by their respective stores.</p>':''}</div>`;
 }
 async function checkAppUpdates(){
- if(appUpdate.checking)return;appUpdate.checking=true;appUpdate.message='Checking for updates…';render();
- try{
-  const latest=await api('/static/android-update.json');
-  if(!Number.isInteger(latest.version_code)||latest.version_code<1||latest.apk_url!=='/static/RPF-EATS-Android-Test.apk'||!/^[a-f0-9]{64}$/i.test(latest.sha256||''))throw Error('Update details are unavailable. Please try again later.');
-  appUpdate.meta=latest;const current=installedAndroidVersion();
-  appUpdate.message=current&&current.code>=latest.version_code?'Your Android app is up to date. Tap Update app screens to load the latest website changes.':`Android ${latest.version_name} is available. You can refresh website changes now or install the Android update below.`;
- }catch(e){appUpdate.message=e.status===404?'The next Android update is still being prepared. You can update the app screens now.':e.message;}
+ if(appUpdate.checking)return;appUpdate.checking=true;appUpdate.message='Checking store availability…';render();
+ try{const stores=await loadStoreUpdateStatus();appUpdate.message=stores.enabled?'Open Google Play or the App Store to check for the latest app version.':UPDATE_LOCKED;}
  finally{appUpdate.checking=false;render();}
 }
 async function refreshAppScreens(){
+ const stores=await loadStoreUpdateStatus();
+ if(!stores.enabled)throw Error(UPDATE_LOCKED);
  if(!confirm('Update the app screens now? Save unfinished edits first. Your sign-in and saved server data will stay.'))return;
  try{sessionStorage.setItem('rpf-refresh-cart',JSON.stringify({user:S.user?.id,cart:S.cart,service:S.service}));}catch(e){}
  const next=new URL(window.location.href);next.searchParams.set('app_update',String(Date.now()));window.location.replace(next.href);
 }
 function img(p){return esc(p||'/static/images/tote.svg')}
-async function refresh(){const me=await api('/api/me');S.user=me.user;S.csrf=me.csrf;const c=await api('/api/config');S.settings=c.settings;S.demoAvailable=c.demo_available;S.production=c.production;await reloadData();applyTheme();}
+async function refresh(){const me=await api('/api/me');S.user=me.user;S.csrf=me.csrf;const c=await api('/api/config');S.settings=c.settings;S.demoAvailable=c.demo_available;S.production=c.production;await loadStoreUpdateStatus();await reloadData();applyTheme();}
 async function reloadData(){
  const products=await api('/api/products');S.products=products.products;
  if(S.user){const o=await api('/api/orders');S.orders=o.orders;if(S.user.role==='owner'){const [p,d,a,ov,cu,shop]=await Promise.all([api('/api/owner/products'),api('/api/owner/drivers'),api('/api/owner/applications'),api('/api/owner/overview'),api('/api/owner/customers?page='+S.customerPage+'&q='+encodeURIComponent(S.customerQuery)),api('/api/owner/shop-for-me?page='+S.shopPage+'&status='+S.shopStatus)]);S.ownerProducts=p.products;S.drivers=d.drivers;S.applications=a.applications;S.ownerOverview=ov;S.customerData=cu;S.shopData=shop;if(S.customerDetail)await loadCustomerDetail(S.customerDetail.customer.id,S.customerOrderPage);}}

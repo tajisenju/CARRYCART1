@@ -44,3 +44,12 @@ The GitHub Actions workflow is only a prepared release path; it has **not** been
 - Configure accurate mapping/geocoding before selecting distance delivery charges; use flat fees until verified.
 - Confirm company driver consent and supported Android background-location behavior before promising real-time background tracking.
 - Load real listings and perform owner-led end-to-end acceptance testing.
+
+
+## Store publication gate for update controls
+
+The update controls are disabled by default and must remain disabled until RPF EATS is publicly published in BOTH Google Play and Apple’s App Store. No store listings were configured or verified during this repair, and an iPhone app/store submission was not created.
+
+After independently verifying both public listings, configure `RPF_GOOGLE_PLAY_URL` with the official HTTPS Google Play details URL for package `com.carrycart.mobile`, `RPF_APP_STORE_URL` with the official HTTPS `apps.apple.com` listing ending in a numeric app ID, and `RPF_STORES_PUBLISHED=1` (or `true`). Set the publication flag only after checking both real listings; URL syntax alone does not prove publication. Missing/invalid URLs or an absent flag keep `/api/app-updates` disabled. The frontend also checks the gate before any screen update and does not expose test-APK installation as a store update.
+
+The preview APK and `android-update.json` remain available separately for authorized Android testing after required emulator checks. They are served without browser caching. Future Android store releases still need the permanent private release key and proper version increments.

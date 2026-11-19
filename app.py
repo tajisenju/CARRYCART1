@@ -508,6 +508,30 @@ class CarryCartApp:
         if not path.is_file():raise ApiError(404,'File not found.')
         return 200,path.read_bytes(),[('Content-Type',content_type),('Cache-Control','public, max-age=3600' if public else 'no-store')]
 
+    def _app_updates(self):
+        # Store publication is an explicit deployment decision, never inferred
+        # from the presence of a download or from owner/customer settings.
+        def store_url(value,store):
+            try:
+                url=urllib.parse.urlsplit(value.strip())
+                if (url.scheme!='https' or url.username is not None or url.password is not None or
+                    url.port not in (None,443) or url.fragment):return None
+                if store=='google':
+                    query=urllib.parse.parse_qs(url.query,keep_blank_values=True)
+                    if (url.hostname!='play.google.com' or url.path!='/store/apps/details' or
+                        query.get('id')!=['com.carrycart.mobile']):return None
+                    return 'https://play.google.com/store/apps/details?id=com.carrycart.mobile'
+                if url.hostname!='apps.apple.com':return None
+                app_id=re.fullmatch(r'/(?:[a-z]{2}/)?app/(?:[^/]+/)?id([1-9][0-9]*)',url.path)
+                if not app_id:return None
+                return 'https://apps.apple.com/app/id'+app_id[1]
+            except (ValueError,AttributeError):
+                return None
+        google=store_url(os.environ.get('RPF_GOOGLE_PLAY_URL',''),'google')
+        apple=store_url(os.environ.get('RPF_APP_STORE_URL',''),'apple')
+        published=os.environ.get('RPF_STORES_PUBLISHED','').strip().lower() in ('1','true')
+        return {'enabled':bool(published and google and apple),'google_play_url':google,'app_store_url':apple}
+
     def dispatch(self,env):
         method=env.get('REQUEST_METHOD','GET').upper();path=urllib.parse.unquote(env.get('PATH_INFO','/'))
         if method=='GET' and path in ('/','/index.html'):
@@ -540,6 +564,7 @@ class CarryCartApp:
             return 200,self._app_icon_png(int(match_icon[1])),[('Content-Type','image/png'),('Cache-Control','no-store')]
         if method=='GET' and path=='/sw.js':return self._file(self.root/'static'/'sw.js','text/javascript')
         if method=='GET' and path=='/api/health':return 200,{'status':'ok'},[]
+        if method=='GET' and path=='/api/app-updates':return 200,self._app_updates(),[]
         ident=self._identity(env)
         if method not in ('GET','HEAD'):
             self._origin(env)
