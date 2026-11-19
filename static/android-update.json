@@ -1,0 +1,12 @@
+{
+  "version_code": 4,
+  "version_name": "1.3.0",
+  "apk_url": "/static/RPF-EATS-Android-Test.apk",
+  "sha256": "f9f502fe69e638faf4067e1a36c569a9ce3544d1bf1d02f85e76988073dcfaa6",
+  "source_commit": "83f3e0f5f049f7647fa2f03a4e77e4ecf62dfd75",
+  "min_sdk": 26,
+  "tested_android_api": [
+    35
+  ],
+  "channel": "test"
+}
