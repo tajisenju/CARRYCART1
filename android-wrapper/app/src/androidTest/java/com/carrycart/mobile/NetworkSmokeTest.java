@@ -57,7 +57,10 @@ public class NetworkSmokeTest {
             if (showing.get()) return;
             SystemClock.sleep(200);
         }
-        fail("Main-frame HTTP error did not show the native Retry screen");
+        AtomicReference<String> state = new AtomicReference<>();
+        instrumentation.runOnMainSync(() -> state.set("url=" + web.getUrl() +
+            ", progress=" + web.getProgress() + ", title=" + web.getTitle()));
+        fail("Main-frame HTTP error did not show the native Retry screen: " + state.get());
     }
 
     @Test public void liveStorefrontAndApiUseSecureWebViewAndRecoverFromMainFrameError() throws Exception {
@@ -121,7 +124,7 @@ public class NetworkSmokeTest {
             AtomicReference<Boolean> saved = new AtomicReference<>(false);
             instrumentation.runOnMainSync(() -> CookieManager.getInstance().setCookie(
                 BuildConfig.CARRYCART_WEB_URL,
-                "rpf_native_upgrade_smoke=preserved; Path=/; Secure; SameSite=Lax", value -> {
+                "rpf_native_upgrade_smoke=preserved; Path=/; Secure; SameSite=Lax; Max-Age=604800", value -> {
                     saved.set(value);
                     CookieManager.getInstance().flush();
                     cookieSaved.countDown();

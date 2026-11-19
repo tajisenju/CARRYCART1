@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -85,9 +86,13 @@ public class MainActivity extends Activity {
         retry.setContentDescription("Retry loading RPF EATS");
         retry.setOnClickListener(view -> {
             if (web == null) createWebView();
+            String target = retryUrl;
+            if (BuildConfig.DEBUG) Log.d("RpfEatsWeb", "Retry " + Uri.parse(target).getPath());
+            // Cancel the old provisional/error-page load before starting another request.
+            web.stopLoading();
             errorPanel.setVisibility(View.GONE);
             web.setVisibility(View.VISIBLE);
-            web.loadUrl(retryUrl);
+            web.loadUrl(target);
         });
         errorPanel.addView(retry);
         errorPanel.setVisibility(View.GONE);
@@ -155,15 +160,19 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view,String url,Bitmap favicon) {
                 if (isTrustedSite(Uri.parse(url))) retryUrl = url;
+                if (BuildConfig.DEBUG) Log.d("RpfEatsWeb", "Started " + Uri.parse(url).getPath());
                 loadFailed = false;
                 errorPanel.setVisibility(View.GONE);
                 view.setVisibility(View.VISIBLE);
             }
             @Override public void onPageFinished(WebView view,String url) {
+                if (BuildConfig.DEBUG) Log.d("RpfEatsWeb", "Finished " + Uri.parse(url).getPath());
                 CookieManager.getInstance().flush();
             }
             @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error) {
                 if (!request.isForMainFrame()) return;
+                if (isTrustedSite(request.getUrl())) retryUrl = request.getUrl().toString();
+                if (BuildConfig.DEBUG) Log.d("RpfEatsWeb", "Main error " + error.getErrorCode() + " " + request.getUrl().getPath());
                 String message;
                 switch (error.getErrorCode()) {
                     case ERROR_HOST_LOOKUP:
@@ -182,6 +191,8 @@ public class MainActivity extends Activity {
             }
             @Override public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse response) {
                 if (!request.isForMainFrame()) return;
+                if (isTrustedSite(request.getUrl())) retryUrl = request.getUrl().toString();
+                if (BuildConfig.DEBUG) Log.d("RpfEatsWeb", "Main HTTP " + response.getStatusCode() + " " + request.getUrl().getPath());
                 showLoadError("The RPF EATS server returned an error (" + response.getStatusCode() + "). Try again in a moment.");
             }
             @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error) {
