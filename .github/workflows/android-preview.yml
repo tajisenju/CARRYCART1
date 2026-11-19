@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: android-preview-${{ github.ref }}
+  group: android-preview-v2-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -114,10 +114,10 @@ jobs:
             test "$(grep -c 'OK (1 test)' instrumentation-results.txt)" -eq 2
             ! grep -qE 'FAILURES|INSTRUMENTATION_FAILED|Process crashed' instrumentation-results.txt
       - name: Capture Android logs
-        if: always()
+        if: ${{ !cancelled() }}
         run: timeout 15s adb logcat -d > android-logcat.txt || true
       - name: Retain device test evidence
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: RPF-EATS-Android-35-test-evidence
