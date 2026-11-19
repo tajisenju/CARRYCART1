@@ -33,3 +33,6 @@
 .text-link{border:0;background:none;color:var(--green);text-decoration:underline;cursor:pointer;font:inherit;font-weight:700;padding:0}
 @media(max-width:1080px){.owner-dashboard .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-panels{grid-template-columns:1fr}}
 @media(max-width:490px){.owner-dashboard .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.owner-metric{padding:14px 10px}.owner-metric strong{font-size:1.6rem}.owner-pagination{font-size:.77rem}.owner-pagination .btn{padding:8px 10px}.owner-search .row{flex-wrap:wrap}.owner-search .row input{width:100%;flex:0 0 100%}}
+
+/* Keep Settings above the fixed phone navigation. */
+@media(max-width:780px){.footer{gap:12px;padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))}.mobile-nav{height:calc(66px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px)}}
