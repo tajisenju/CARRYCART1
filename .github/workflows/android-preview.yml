@@ -105,7 +105,14 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: bash scripts/run_android_smoke.sh
+          # The Android 15 emulator's default DNS failed on hosted runners, even
+          # while the host itself could reach the HTTPS storefront. Use explicit
+          # DNS resolvers instead of inheriting an unusable host resolv.conf.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -dns-server 8.8.8.8,8.8.4.4
+          script: |
+            # Avoid opportunistic Android Private DNS attempts on CI networks.
+            adb shell settings put global private_dns_mode off
+            bash scripts/run_android_smoke.sh
       - name: Retain device test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
