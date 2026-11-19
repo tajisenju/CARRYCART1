@@ -107,7 +107,7 @@ jobs:
           script: |
             adb install -r compiled/app/build/outputs/apk/debug/app-debug.apk
             adb install -r compiled/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell dumpsys webviewupdate > webview-provider.txt
+            adb shell dumpsys webviewupdate | tee webview-provider.txt
             adb shell am instrument -w -r -e class com.carrycart.mobile.NetworkSmokeTest#liveStorefrontAndApiUseSecureWebViewAndRecoverFromMainFrameError com.carrycart.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee instrumentation-results.txt
             adb install -r compiled/app/build/outputs/apk/debug/app-debug.apk
             adb shell am instrument -w -r -e class com.carrycart.mobile.NetworkSmokeTest#secureCookieSurvivesInPlaceReinstallation com.carrycart.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee -a instrumentation-results.txt
@@ -115,7 +115,7 @@ jobs:
             ! grep -qE 'FAILURES|INSTRUMENTATION_FAILED|Process crashed' instrumentation-results.txt
       - name: Capture Android logs
         if: always()
-        run: adb logcat -d > android-logcat.txt || true
+        run: timeout 15s adb logcat -d > android-logcat.txt || true
       - name: Retain device test evidence
         if: always()
         uses: actions/upload-artifact@v4
