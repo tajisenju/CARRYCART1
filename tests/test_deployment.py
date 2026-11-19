@@ -9,6 +9,18 @@ from app import CarryCartApp
 
 
 class ProductionConfigTests(unittest.TestCase):
+    def test_android_updates_and_apks_are_not_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'static').mkdir()
+            for name,data in [('android-update.json',b'{"version_code":4}'),('RPF-EATS-Android-Test.apk',b'PK-test')]:
+                (root/'static'/name).write_bytes(data)
+            app=CarryCartApp(root=root,demo_enabled=False,production=False)
+            for path in ('/static/android-update.json','/static/RPF-EATS-Android-Test.apk'):
+                status,_,headers=app.dispatch({'REQUEST_METHOD':'GET','PATH_INFO':path})
+                self.assertEqual(status,200)
+                self.assertEqual(dict(headers)['Cache-Control'],'no-store')
+
     def test_old_apk_download_links_redirect_to_rpf_eats(self):
         with tempfile.TemporaryDirectory() as tmp:
             app=CarryCartApp(root=tmp,demo_enabled=False,production=False)

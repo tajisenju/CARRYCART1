@@ -32,7 +32,7 @@ test('body read interruptions recover for GET and never duplicate POST',async()=
 });
 const meta={version_code:4,version_name:'1.3.0',apk_url:'/static/RPF-EATS-Android-Test.apk',sha256:'a'.repeat(64)};
 test('Settings detects native updates and rejects redirected or malformed metadata',async()=>{
- const old=harness(async()=>json(meta),'Mozilla RpfEatsAndroid/1.2.0 (3)');await old.checkAppUpdates();assert.match(old.appUpdatesPanel(),/Install Android update/);
+ const old=harness(async()=>json(meta),'Mozilla RpfEatsAndroid/1.2.0 (3)');await old.checkAppUpdates();assert.match(old.appUpdatesPanel(),/Install Android update/);assert.match(old.appUpdatesPanel(),/\.apk\?v=4&amp;build=aaaaaaaaaaaa/);
  const current=harness(async()=>json(meta),'Mozilla RpfEatsAndroid/1.3.0 (4)');await current.checkAppUpdates();assert.match(current.appUpdate.message,/up to date/);assert.doesNotMatch(current.appUpdatesPanel(),/Install Android update/);
  const bad=harness(async()=>json({...meta,apk_url:'https://evil.test/app.apk'}));await bad.checkAppUpdates();assert.equal(bad.appUpdate.meta,null);assert.match(bad.appUpdate.message,/unavailable/);
 });
