@@ -17,3 +17,21 @@ The repository also includes `.github/workflows/android-release.yml`. After the 
 
 
 The Android display name is **RPF EATS**, but the stable Android package ID remains `com.carrycart.mobile`. The GitHub source repository and Railway URL still retain their previous technical identifiers.
+
+### Verified preview publication and updates
+
+The preview workflow builds version 1.3.0 (code 4), runs the website regression suite, and installs the exact APK and its instrumented tests in an Android 15 (API 35) emulator. The device tests check the live HTTPS storefront, real WebView API requests, the code-only Owner form, cookie/security settings, subresource errors, and recovery from a main-frame error. They also reinstall the same signed APK in place and verify that a harmless secure cookie survives. They make no customer registrations, orders, settings changes, or Owner login attempts. Publication is blocked if any required check fails.
+
+After those checks pass, the workflow commits the tested APK and `static/android-update.json` together. The JSON records its version, SHA-256, source commit, minimum SDK and tested Android API. The public download check compares the deployed APK bytes with the repository artifact. An emulator check does not verify a physical phone, foreground GPS permission behavior, file uploads, authenticated Owner sessions, checkout, or every Android version.
+
+Future preview builds reuse `test-signing.jks`, a dedicated test signing identity retained in the private repository with the test password `android`. This key is intentionally for test builds only; keep real release signing keys in private Actions secrets. Earlier preview builds used a fresh runner debug key, so Android may require a one-time removal of the old test app before this version can be installed. That removal clears local WebView sessions; it does not delete server-side customers or orders. Do not uninstall until any unsent form content has been saved.
+
+Settings → Check for updates refreshes website changes inside the existing app. An Android-wrapper update still requires downloading its APK and approving installation in Android's browser/installer; the app does not silently install packages. Keep the version code increasing and reuse the appropriate signing identity. Android 8/API 26 is the declared installation minimum, while the website requires a current Android System WebView/Chrome. Devices with an obsolete WebView are not covered by the Android 15 check.
+
+### Connection recovery and updates
+
+The wrapper keeps API calls, first-party cookies and Owner sign-in on the configured HTTPS website origin. It rejects unverified TLS certificates and mixed content. A failed main-page request has a **Try again** screen; an image or other subresource failure does not replace a working page. Cookies are flushed when the app pauses and page navigation is restored after Activity recreation. A terminated WebView renderer can be recreated with **Try again**.
+
+The website Settings update button can refresh website code without installing another APK. An Android wrapper update remains an APK installation: trusted HTTPS APK links open the browser/download manager and Android asks the user to approve installation. The app does not request silent installation or permission to install packages. An APK can update an installed copy only when its package ID and signing certificate match and its version code is newer. Old test APKs built with temporary debug keys may not have the same signing certificate; do not uninstall or clear app data merely to diagnose a connection problem.
+
+The native user agent includes `RpfEatsAndroid/<versionName> (<versionCode>)` so website Settings can distinguish the installed shell from the current website version. Android 8.0 or newer and an enabled, up-to-date Android System WebView/Chrome provider are required. Foreground location, uploads, checkout, real Owner login, device-specific Wi-Fi behavior and installation approval still require device testing; a successful compilation alone does not verify those flows.

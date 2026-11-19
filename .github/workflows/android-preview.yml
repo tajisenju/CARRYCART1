@@ -1,102 +1,160 @@
-name: Build RPF EATS Android Test APK
+name: Build and verify RPF EATS Android Test APK
 
 on:
   push:
+    branches: [main]
     paths:
+      - 'android-wrapper/**'
+      - '!android-wrapper/test-signing.jks'
+      - 'scripts/generate_launcher_icons.py'
+      - 'scripts/publish_android_metadata.py'
       - '.github/workflows/android-preview.yml'
   workflow_dispatch:
 
+concurrency:
+  group: android-preview-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  android-test:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Check out RPF EATS source
-        uses: actions/checkout@v4
-
-      - name: Prepare Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Prepare Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "ANDROID_HOME=${ANDROID_HOME:-}"
-          test -d "${ANDROID_HOME:?The runner must provide ANDROID_HOME}"
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
-          test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-
-      - name: Prepare Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-
+      - name: Install compile SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+      - name: Check website regression tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -s tests -v
+          node --test tests/test_network.js
       - name: Check the HTTPS backend
-        shell: bash
         run: |
-          set -euo pipefail
-          curl --fail --location --show-error --silent --retry 3 --retry-delay 5 --max-time 25 \
+          curl --fail --location --show-error --silent --retry 3 --max-time 25 \
             https://carrycart-web-production.up.railway.app/api/health
-
-      - name: Wait for RPF EATS branding on the live site
+      - name: Preserve a stable signing identity for future TEST updates
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 18); do
-            if curl --fail --location --show-error --silent --max-time 20 https://carrycart-web-production.up.railway.app/api/config \
-              | python -c 'import json,sys; x=json.load(sys.stdin); sys.exit(0 if x.get("settings",{}).get("business_name")=="RPF EATS" else 1)'; then
-              exit 0
-            fi
-            sleep 5
-          done
-          echo 'RPF EATS branding is not live yet' >&2
-          exit 1
-
-      - name: Generate phone launcher icon from Owner Studio
-        working-directory: android-wrapper
-        shell: bash
+          # Dedicated TEST key; never use it for a store release.
+          if ! test -s android-wrapper/test-signing.jks; then
+            keytool -genkeypair -keystore android-wrapper/test-signing.jks \
+              -storepass android -keypass android -alias rpf-eats-test -keyalg RSA \
+              -keysize 2048 -validity 10000 -dname 'CN=RPF EATS Test, O=RPF EATS Test'
+          fi
+      - name: Generate launcher icon from the current Owner branding
         run: |
-          set -euo pipefail
           python -m pip install 'Pillow>=11,<13'
-          python ../scripts/generate_launcher_icons.py https://carrycart-web-production.up.railway.app
-
-      - name: Compile installable Android test APK
+          python scripts/generate_launcher_icons.py https://carrycart-web-production.up.railway.app
+      - name: Compile the app and its device tests
         working-directory: android-wrapper
-        shell: bash
         run: |
-          set -euo pipefail
-          gradle --no-daemon :app:assembleDebug \
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest \
             -PcarrycartUrl=https://carrycart-web-production.up.railway.app
-          test -s app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload private APK build artifact
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs \
+            app/build/outputs/apk/debug/app-debug.apk
+      - name: Retain the exact APK, tests and test signing identity
         uses: actions/upload-artifact@v4
         with:
-          name: RPF-EATS-Android-Test-APK
-          path: android-wrapper/app/build/outputs/apk/debug/app-debug.apk
+          name: RPF-EATS-Android-compiled
+          path: |
+            android-wrapper/app/build/outputs/apk/debug/app-debug.apk
+            android-wrapper/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            android-wrapper/test-signing.jks
           retention-days: 30
 
-      - name: Publish test APK to RPF EATS website source
+  android-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: RPF-EATS-Android-compiled
+          path: compiled
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify the compiled APK inside Android 15 WebView
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install -r compiled/app/build/outputs/apk/debug/app-debug.apk
+            adb install -r compiled/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell dumpsys webviewupdate > webview-provider.txt
+            adb shell am instrument -w -r -e class com.carrycart.mobile.NetworkSmokeTest#liveStorefrontAndApiUseSecureWebViewAndRecoverFromMainFrameError com.carrycart.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee instrumentation-results.txt
+            adb install -r compiled/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am instrument -w -r -e class com.carrycart.mobile.NetworkSmokeTest#secureCookieSurvivesInPlaceReinstallation com.carrycart.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee -a instrumentation-results.txt
+            test "$(grep -c 'OK (1 test)' instrumentation-results.txt)" -eq 2
+            ! grep -qE 'FAILURES|INSTRUMENTATION_FAILED|Process crashed' instrumentation-results.txt
+      - name: Capture Android logs
+        if: always()
+        run: adb logcat -d > android-logcat.txt || true
+      - name: Retain device test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RPF-EATS-Android-35-test-evidence
+          path: |
+            instrumentation-results.txt
+            webview-provider.txt
+            android-logcat.txt
+          retention-days: 30
+
+  publish:
+    needs: [build, android-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install APK metadata tools
+        run: sdkmanager 'build-tools;35.0.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: RPF-EATS-Android-compiled
+          path: compiled
+      - name: Publish only the APK that passed Android tests
         shell: bash
         run: |
           set -euo pipefail
-          cp android-wrapper/app/build/outputs/apk/debug/app-debug.apk \
-            static/RPF-EATS-Android-Test.apk
-          sha256sum static/RPF-EATS-Android-Test.apk
+          cp compiled/app/build/outputs/apk/debug/app-debug.apk static/RPF-EATS-Android-Test.apk
+          cp compiled/test-signing.jks android-wrapper/test-signing.jks
+          python scripts/publish_android_metadata.py \
+            --apk static/RPF-EATS-Android-Test.apk \
+            --aapt "$ANDROID_HOME/build-tools/35.0.0/aapt" \
+            --source-commit '${{ github.sha }}' --tested-api 35 \
+            --output static/android-update.json
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f static/RPF-EATS-Android-Test.apk
+          git add -f static/RPF-EATS-Android-Test.apk static/android-update.json android-wrapper/test-signing.jks
           if ! git diff --cached --quiet; then
-            git commit -m 'Publish installable RPF EATS Android test APK'
-            git restore -- android-wrapper/app/src/main/AndroidManifest.xml
+            git commit -m 'Publish Android-tested RPF EATS 1.3.0 APK and update metadata'
             git pull --rebase origin main
             git push origin HEAD:main
           fi

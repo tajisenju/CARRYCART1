@@ -8,13 +8,50 @@ const fmt=v=>v?new Date(v).toLocaleString('en-JM',{dateStyle:'medium',timeStyle:
 const human=v=>String(v||'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 function toast(message,bad=false){const el=$('#toast');el.textContent=message;el.style.background=bad?'#8c433d':'#294938';el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),3900)}
 async function api(path,{method='GET',data,raw}={}){
- const opts={method,credentials:'same-origin',headers:{}};
+ const opts={method,credentials:'same-origin',cache:'no-store',headers:{'Accept':'application/json'}};
  if(method!=='GET'&&S.csrf)opts.headers['X-CSRF-Token']=S.csrf;
  if(raw){opts.body=raw;}else if(data!==undefined){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(data)}
- let resp;try{resp=await fetch(path,opts)}catch(e){throw Error('Network unavailable. Check your connection and try again.');}
- const ct=resp.headers.get('content-type')||'';const out=ct.includes('application/json')?await resp.json():await resp.text();
- if(!resp.ok)throw Error(out?.error||`Request failed (${resp.status}).`);
- return out;
+ const read=method==='GET';
+ for(let attempt=0;attempt<(read?3:1);attempt++){
+  const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
+  try{
+   const resp=await fetch(path,{...opts,signal:controller.signal});
+   if(read&&[502,503,504].includes(resp.status)&&attempt<2){await resp.text();await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)));continue;}
+   if(!(resp.headers.get('content-type')||'').includes('application/json')){
+    const err=Error(resp.ok?'The connection returned an unexpected page. If Wi-Fi needs a sign-in, complete it and tap Try again.':`The service could not complete the request (${resp.status}). Please try again shortly.`);err.responseError=true;throw err;
+   }
+   const out=await resp.json();
+   if(!resp.ok){const err=Error(out?.error||`Request failed (${resp.status}).`);err.status=resp.status;err.responseError=true;throw err;}
+   return out;
+  }catch(e){
+   if(e.responseError)throw e;
+   if(read&&attempt<2){await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)));continue;}
+   const message=read?(e.name==='AbortError'?'The server took too long to respond. Tap Try again.':'The app could not reach RPF EATS. Tap Try again. If this continues, check Wi-Fi sign-in or try mobile data.'):'The response was interrupted. Your change may have been saved. Refresh and check before submitting again.';
+   throw Error(message);
+  }finally{clearTimeout(timeout);}
+ }
+}
+const appUpdate={checking:false,message:'',meta:null};
+function installedAndroidVersion(){const match=navigator.userAgent.match(/RpfEatsAndroid\/([^\s]+) \((\d+)\)/);return match?{name:match[1],code:Number(match[2])}:null;}
+function appUpdatesPanel(){
+ const current=installedAndroidVersion(),latest=appUpdate.meta;
+ const newer=latest&&(!current||latest.version_code>current.code);
+ return `<div class="panel"><h3>App updates</h3><p>Get the latest RPF EATS screens and fixes here. Website updates do not need another APK.</p>${current?`<p class="tiny muted">Installed Android app: ${esc(current.name)}</p>`:''}<p role="status" aria-live="polite">${esc(appUpdate.message)}</p><div class="btnrow"><button type="button" class="btn" data-action="check-updates" ${appUpdate.checking?'disabled':''}>${appUpdate.checking?'Checking…':'Check for updates'}</button><button type="button" class="btn alt" data-action="refresh-app">Update app screens</button>${newer?'<a class="btn alt" href="/static/RPF-EATS-Android-Test.apk" download>Install Android update</a>':''}</div><p class="help">Save any unfinished edits before refreshing. Android app updates open the download and installation screen and require your approval. Older test APKs may require one reinstall because their signing key changed; customers, orders and branding stay on the server.</p></div>`;
+}
+async function checkAppUpdates(){
+ if(appUpdate.checking)return;appUpdate.checking=true;appUpdate.message='Checking for updates…';render();
+ try{
+  const latest=await api('/static/android-update.json');
+  if(!Number.isInteger(latest.version_code)||latest.version_code<1||latest.apk_url!=='/static/RPF-EATS-Android-Test.apk'||!/^[a-f0-9]{64}$/i.test(latest.sha256||''))throw Error('Update details are unavailable. Please try again later.');
+  appUpdate.meta=latest;const current=installedAndroidVersion();
+  appUpdate.message=current&&current.code>=latest.version_code?'Your Android app is up to date. Tap Update app screens to load the latest website changes.':`Android ${latest.version_name} is available. You can refresh website changes now or install the Android update below.`;
+ }catch(e){appUpdate.message=e.status===404?'The next Android update is still being prepared. You can update the app screens now.':e.message;}
+ finally{appUpdate.checking=false;render();}
+}
+async function refreshAppScreens(){
+ if(!confirm('Update the app screens now? Save unfinished edits first. Your sign-in and saved server data will stay.'))return;
+ try{sessionStorage.setItem('rpf-refresh-cart',JSON.stringify({user:S.user?.id,cart:S.cart,service:S.service}));}catch(e){}
+ const next=new URL(window.location.href);next.searchParams.set('app_update',String(Date.now()));window.location.replace(next.href);
 }
 function img(p){return esc(p||'/static/images/tote.svg')}
 async function refresh(){const me=await api('/api/me');S.user=me.user;S.csrf=me.csrf;const c=await api('/api/config');S.settings=c.settings;S.demoAvailable=c.demo_available;S.production=c.production;await reloadData();applyTheme();}
@@ -36,7 +73,7 @@ function header(){const u=S.user;const r=u?.role;return `<header class="topbar">
  ${u?`<span class="small muted" style="display:none">${esc(u.name)}</span><div class="dropdown-wrap"><button class="roundbtn" aria-label="Account menu" aria-expanded="${S.menu}" data-action="menu">⋮</button>${S.menu?`<div class="dropdown" role="menu"><button role="menuitem" data-action="go" data-view="home">Explore</button>${r==='customer'?`<button role="menuitem" data-action="go" data-view="orders">My orders</button>`:r==='owner'?`<button role="menuitem" data-action="go" data-view="studio">Owner Studio</button>`:`<button role="menuitem" data-action="go" data-view="jobs">My jobs</button>`}<button role="menuitem" data-action="logout">Sign out</button></div>`:''}</div>`:
  `<button class="btn light small" data-action="owner-login">Owner</button><button class="btn light small" data-action="login" data-role="customer">Sign in</button><button class="btn small" data-action="signup">Sign up</button>`}</div></div></header>`}
 function demoBanner(){return S.user?.demo?`<div class="banner">🧪 Shared demo sandbox — other testers and demo owners can see demo activity. Use ONLY fictional names, emails, passwords and addresses. Never enter real payment details. Demo data may reset.</div>`:''}
-function footer(){return `<footer class="shell footer"><div>© ${new Date().getFullYear()} ${esc(S.settings.business_name||'RPF EATS')}. Made for local finds.</div><div>Pickup or delivery • Pay in person • Prices in Jamaican dollars</div></footer>`}
+function footer(){return `<footer class="shell footer"><div>© ${new Date().getFullYear()} ${esc(S.settings.business_name||'RPF EATS')}. Made for local finds.</div><div>Pickup or delivery • Pay in person • Prices in Jamaican dollars</div><button class="btn small alt" data-action="app-settings">Settings & updates</button></footer>`}
 function productCard(p){return `<article class="product"><div class="product-img"><img src="${img(p.image_url)}" alt="${esc(p.title)}" loading="lazy"><span class="cat">${esc(p.category)}</span></div><div class="product-body"><div class="product-seller">${esc(p.owner_label)} · ${p.stock} available</div><div class="product-title">${esc(p.title)}</div><p class="product-desc">${esc(p.description)}</p><div class="price-row"><span class="price">${money(p.price_jmd)}</span><button class="btn small" data-action="add" data-id="${p.id}">+ Add</button></div></div></article>`}
 function hero(){const s=S.settings;return `<section class="hero"><div><span class="eyebrow">SHOP LOCAL. LIVE BETTER.</span><h1>Good finds.<br><span>Great vibes.</span><br><em>Delivered.</em></h1><p class="lead">${esc(s.store_message||'Discover the good stuff right in your community.')}</p><div class="btnrow"><button class="btn" data-action="browse">Explore marketplace ↗</button>${S.user?.role==='customer'&&s.shop_for_me_enabled?`<button class="btn light" data-action="shop">Shop for Me</button>`:!S.user?`<button class="btn light" data-action="login" data-role="owner">Owner / Admin</button>`:''}</div><div class="hero-stats"><div class="stat"><strong>100% Local</strong><small>Marketplace focus</small></div><div class="stat"><strong>J$ Prices</strong><small>No surprises</small></div><div class="stat"><strong>2 Ways</strong><small>Pickup or delivery</small></div></div></div>
  <div class="hero-art" ${s.cover_url?`style="background-image:linear-gradient(#1e38252a,#1e38252a),url('${img(s.cover_url)}');background-size:cover;background-position:center"`:''}>${s.photo_layout?.length?s.photo_layout.map((p,i)=>`<img style="position:absolute;left:${p.x}%;top:${p.y}%;width:${p.w}%;border:7px solid white;border-radius:18px;box-shadow:0 12px 24px #2e4c3333;object-fit:cover;max-height:90%;z-index:2" src="${img(p.url)}" alt="Storefront photo ${i+1}">`).join(''):`<div class="circle"></div><div class="art-card a"><img src="/static/images/pineapple.svg" alt="Pineapple illustration"></div><div class="art-card b"><img src="/static/images/tote.svg" alt="Market tote illustration"></div><div class="art-card c"><img src="/static/images/coffee.svg" alt="Coffee illustration"></div>`}<div class="float-tag one"><span>🚚</span> Delivered with care</div><div class="float-tag two"><span>✿</span> Find your favorites</div></div></section>`}
@@ -132,7 +169,7 @@ function driversView(){return `<div class="section-head"><div><h2>Company driver
 function settingsView(){const t=S.settings;const field=(label,key,type='text',note='')=>`<div class="field"><label for="${key}">${label}</label><input id="${key}" name="${key}" type="${type}" value="${esc(t[key]??'')}" ${type==='number'?'min="0" step="1"':''}><small class="help">${note}</small></div>`;
  const sel=(label,key,opts)=>`<div class="field"><label for="${key}">${label}</label><select id="${key}" name="${key}">${opts.map(([v,l])=>`<option value="${v}" ${t[key]===v?'selected':''}>${l}</option>`).join('')}</select></div>`;
  const toggle=(label,key,description)=>`<div class="switchrow"><div><strong>${label}</strong><p class="tiny muted">${description}</p></div><button type="button" aria-label="Toggle ${label}" class="switch ${t[key]?'on':''}" data-action="toggle-setting" data-key="${key}" aria-pressed="${t[key]}"></button></div>`;
- return `<div><div class="section-head"><div><h2>Business controls</h2><p>Only the owner can change these rules.</p></div></div><div class="stack">
+ return `<div><div class="section-head"><div><h2>Business controls</h2><p>Only the owner can change these rules.</p></div></div><div class="stack">${appUpdatesPanel()}
  <div class="panel"><h3>Services & permissions</h3>${toggle('Shop for Me','shop_for_me_enabled','Optional shopping service, limited to RPF EATS products and always delivered.')}${toggle('Company-funded shopping','shop_funding_company','Company pays the seller first, customer reimburses at delivery.')}${toggle('Customer-funded shopping','shop_funding_customer','Customer arranges payment directly with the seller.')}${toggle('Marketplace order approval','approval_marketplace','Shop for Me always needs approval; regular orders may require it too.')}${toggle('Live GPS tracking','gps_enabled','Off by default; driver consents per active job.')}${toggle('Receipt required for Shop for Me','receipt_required','Driver must upload store receipt before completing shopping.')}${toggle('Optional independent driver applications','public_driver_signup','Disabled by default; owner reviews every public application.')}</div>
  <form class="panel formgrid" data-form="settings"><h3 class="field wide">Delivery, tax & job rules</h3>
  ${field('Sales tax (%)','tax_rate','number','0–35%; tax applies to item subtotal plus delivery.')}${sel('Delivery pricing method','delivery_method',[['flat','Flat fee'],['distance','Distance based (requires route API)']])}${field('Flat delivery charge (J$)','flat_delivery_fee','number')}${field('Shop for Me service fee (J$)','shop_service_fee','number')}${field('Distance base fee (J$)','distance_base_fee','number')}${field('Price per kilometer (J$)','distance_per_km','number')}${field('Store latitude','store_lat','text','Required for distance based rates.')}${field('Store longitude','store_lng','text')}
@@ -164,6 +201,7 @@ function jobs(){return `<main class="shell section"><div class="section-head"><d
 function mobileNav(){const r=S.user?.role;if(!r)return '';return `<nav class="mobile-nav" aria-label="Mobile navigation"><button data-action="go" data-view="home"><span>⌂</span>Explore</button>${r==='customer'?`<button data-action="cart"><span>🛒</span>Basket</button><button data-action="go" data-view="orders"><span>▤</span>Orders</button>`:r==='owner'?`<button data-action="go" data-view="studio"><span>◫</span>Studio</button><button data-action="owner-tab" data-tab="orders"><span>▤</span>Orders</button>`:`<button data-action="go" data-view="jobs"><span>▤</span>Jobs</button>`}</nav>`}
 function render(){let content;if(S.user?.role==='owner'&&S.view==='studio')content=studio();else if(S.user?.role==='driver'&&S.view==='jobs')content=jobs();else if(S.user?.role==='customer'&&S.view==='orders')content=ordersView();else content=front();$('#app').innerHTML=header()+demoBanner()+content+footer()+mobileNav()+(S.modal?modal(): '');}
 function modal(){const m=S.modal;const head=(title,body,cls='')=>`<div class="overlay ${m.type==='cart'?'drawer-overlay':''}" id="overlay"><div class="${m.type==='cart'?'drawer':'modal '+cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><h3>${esc(title)}</h3><button class="close" data-action="close" aria-label="Close dialog">✕</button></div>${body}</div></div>`;
+ if(m.type==='app-settings')return head('Settings & updates',appUpdatesPanel());
  if(m.type==='owner-code'||(m.type==='login'&&m.role==='owner')){return head('Owner sign in',`<form class="auth" data-form="owner-code"><p class="muted">Enter your private Owner access code. No email address or password is required.</p><label for="owner-pin">Owner code</label><input id="owner-pin" type="password" name="code" inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" autocomplete="off" required autofocus><button class="btn block" type="submit">Open Owner Studio</button></form><div class="btnrow"><button class="btn ghost small" data-action="login" data-role="customer">Customer sign in</button></div>`);}
  if(m.type==='login'||m.type==='signup'||m.type==='demo'){const role=m.role||'customer';const login=m.type==='login',signup=m.type==='signup';return head(login?(role==='driver'?'Staff driver sign in':'Customer sign in'):signup?'Join RPF EATS':'Try the shared demo',`<div class="auth">${m.type==='demo'?`<div class="notice"><b>Shared demo environment.</b> Demo actions are visible to other testers and demo owners. Use only fictional details; no real personal information or payment details. Temporary hosting may reset everything.</div><button class="btn block" data-action="demo-enter" data-role="${role}">Enter demo as ${human(role)}</button>`:`<form class="auth" data-form="${signup?'signup':'login'}">${signup?`<label>Your name</label><input name="name" required maxlength="100" autocomplete="name">`:''}<label>Email address</label><input type="email" name="email" required autocomplete="email"><label>Password</label><input type="password" name="password" required minlength="${signup?8:1}" autocomplete="${signup?'new-password':'current-password'}"><button class="btn block" type="submit">${signup?'Create customer account':'Sign in as '+human(role)}</button></form>`}
  ${!signup&&m.type!=='demo'?`<div class="btnrow">${role==='customer'?'<button class="btn ghost small" data-action="signup">New customer? Sign up</button><button class="btn ghost small" data-action="login" data-role="driver">Company driver sign in</button>':'<button class="btn ghost small" data-action="login" data-role="customer">Customer sign in</button>'}${S.demoAvailable?`<button class="btn ghost small" data-action="demo" data-role="${role}">Explore demo</button>`:''}</div>`:''}${signup?`<button class="btn light" data-action="login" data-role="customer">Already have an account?</button>`:''}</div>`);
@@ -195,6 +233,10 @@ async function upload(file){if(!file)return null;if(file.size>5_000_000)throw Er
 async function gpsToggle(oid){if(S.locOrder===oid){navigator.geolocation.clearWatch(S.locWatch);S.locWatch=null;S.locOrder=null;render();toast('GPS sharing stopped.');return}if(!navigator.geolocation)throw Error('Location is unsupported by this device.');if(S.locWatch!==null){navigator.geolocation.clearWatch(S.locWatch);S.locOrder=null;}S.locOrder=oid;S.locWatch=navigator.geolocation.watchPosition(async p=>{try{await api(`/api/driver/orders/${oid}/location`,{method:'POST',data:{lat:p.coords.latitude,lng:p.coords.longitude}})}catch(e){toast(e.message,true)}},e=>{toast('GPS sharing stopped: '+e.message,true);S.locOrder=null;render()},{enableHighAccuracy:true,maximumAge:15000,timeout:20000});render();toast('GPS sharing enabled while this page is open.');}
 function pickOrder(id){return S.orders.find(o=>o.id===+id)||S.shopData?.orders.find(o=>o.id===+id)||S.customerDetail?.orders.find(o=>o.id===+id)}
 async function handleAction(btn){const a=btn.dataset.action;const id=Number(btn.dataset.id);
+ if(a==='retry-start'){await startApp();return}
+ if(a==='app-settings'){open({type:'app-settings'});return}
+ if(a==='check-updates'){await checkAppUpdates();return}
+ if(a==='refresh-app'){await refreshAppScreens();return}
  if(a==='close'){close();return}if(a==='menu'){S.menu=!S.menu;render();return}S.menu=false;
  if(a==='owner-login'){open({type:'owner-code'});return}
  if(a==='login'){const role=btn.dataset.role||'customer';open(role==='owner'?{type:'owner-code'}:{type:'login',role});return}
@@ -307,4 +349,17 @@ setInterval(async()=>{
 },45000);
 // The app refreshes in-app order statuses while open; there is no background push service.
 setInterval(async()=>{if(!S.user||S.modal||!document.visibilityState||document.visibilityState!=='visible')return;try{const next=(await api('/api/orders')).orders;const prev=new Map(S.orders.map(o=>[o.id,o.status]));const changed=next.find(o=>prev.has(o.id)&&prev.get(o.id)!==o.status);if(changed){S.orders=next;render();toast(`Order #${changed.id}: ${human(changed.status)}`)}else S.orders=next;}catch(e){}},25000);
-refresh().then(()=>{if(new URLSearchParams(window.location.search).get('owner')==='1'&&S.user?.role!=='owner')S.modal={type:'owner-code'};render();}).catch(e=>{$('#app').innerHTML=`<main class="shell section"><div class="error">Cannot load RPF EATS: ${esc(e.message)}. Refresh and try again.</div></main>`});
+let starting=false,started=false;
+async function startApp(){
+ if(starting)return;starting=true;
+ $('#app').innerHTML='<main class="shell section"><p role="status">Connecting to RPF EATS…</p></main>';
+ try{
+  await refresh();
+  try{const saved=JSON.parse(sessionStorage.getItem('rpf-refresh-cart')||'null');sessionStorage.removeItem('rpf-refresh-cart');if(saved&&saved.user===S.user?.id){S.cart=saved.cart||{};S.service=saved.service||'marketplace';}}catch(e){}
+  if(new URLSearchParams(window.location.search).get('owner')==='1'&&S.user?.role!=='owner')S.modal={type:'owner-code'};
+  started=true;render();
+ }catch(e){$('#app').innerHTML=`<main class="shell section"><div class="error"><h2>Cannot connect to RPF EATS</h2><p>${esc(e.message)}</p><button class="btn" data-action="retry-start">Try again</button></div></main>`;}
+ finally{starting=false;}
+}
+window.addEventListener('online',()=>{if(!started)startApp();});
+startApp();

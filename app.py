@@ -435,8 +435,23 @@ class CarryCartApp:
     def _origin(self,env):
         origin=env.get('HTTP_ORIGIN','')
         if origin:
-            parsed=urllib.parse.urlparse(origin)
-            if parsed.netloc.lower()!=env.get('HTTP_HOST',env.get('SERVER_NAME','')).lower():raise ApiError(403,'Cross-site requests are not permitted.')
+            # Railway terminates TLS before WSGI. Production origins must still
+            # be HTTPS; do not trust client-supplied forwarded host/proto headers.
+            scheme='https' if self.production else env.get('wsgi.url_scheme','http')
+            host=env.get('HTTP_HOST',env.get('SERVER_NAME',''))
+            def origin_key(value):
+                parsed=urllib.parse.urlsplit(value)
+                if (parsed.scheme not in ('http','https') or not parsed.hostname or
+                    parsed.username is not None or parsed.password is not None or
+                    parsed.path or parsed.query or parsed.fragment):
+                    raise ValueError('Invalid origin')
+                port=parsed.port if parsed.port is not None else (443 if parsed.scheme=='https' else 80)
+                return (parsed.scheme,parsed.hostname.lower(),port)
+            try:
+                matches=origin_key(origin)==origin_key(scheme+'://'+host)
+            except ValueError:
+                matches=False
+            if not matches:raise ApiError(403,'Cross-site requests are not permitted.')
 
     def _items(self,db,oid):return [dict(r) for r in db.execute('SELECT product_id,title,quantity,unit_price,total,status FROM order_items WHERE order_id=?',(oid,))]
     def _order_view(self,db,row,ident):

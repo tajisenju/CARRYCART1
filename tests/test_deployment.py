@@ -27,7 +27,7 @@ class ProductionConfigTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         html=(root/'static/index.html').read_text(encoding='utf-8')
         js=(root/'static/app.js').read_text(encoding='utf-8')
-        self.assertIn('/static/app.js?v=owner-code-fix-20261114',html)
+        self.assertIn('/static/app.js?v=android-recovery-20261118',html)
         self.assertIn("m.type==='login'&&m.role==='owner'",js)
         self.assertIn("get('owner')==='1'",js)
         with tempfile.TemporaryDirectory() as tmp:
