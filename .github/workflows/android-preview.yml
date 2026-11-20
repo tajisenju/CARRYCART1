@@ -105,10 +105,10 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          # The Android 15 emulator's default DNS failed on hosted runners, even
-          # while the host itself could reach the HTTPS storefront. Use explicit
-          # DNS resolvers instead of inheriting an unusable host resolv.conf.
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -dns-server 8.8.8.8,8.8.4.4
+          # The Android 15 emulator cannot reach public resolvers such as
+          # 8.8.8.8 from GitHub-hosted Azure runners. Use Azure's platform DNS,
+          # which is reachable from the runner VM and restores emulator DNS.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -dns-server 168.63.129.16
           script: |
             # Avoid opportunistic Android Private DNS attempts on CI networks.
             adb shell settings put global private_dns_mode off
