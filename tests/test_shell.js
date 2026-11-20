@@ -51,6 +51,31 @@ test('all four page scripts render guest auth, live customer data and Owner work
  h.S.user={id:1,name:'Actual Owner',role:'owner'};h.S.view='studio';h.render();assert.match(h.app.innerHTML,/Owner Dashboard/);assert.match(h.app.innerHTML,/Actual Owner/);
 });
 
+test('original design logos replace the legacy square mark without deleting custom branding',()=>{
+ const h=harness(),saved='/media/public/'+('e'.repeat(40))+'.png';h.S.settings.logo_url=saved;
+ h.S.user=null;h.S.view='auth';h.render();assert.match(h.app.innerHTML,/rpf-auth-logo\.png/);assert.match(h.app.innerHTML,/rpf-auth-header-logo\.png/);
+ h.S.user={id:5,role:'customer'};h.S.view='home';h.render();assert.match(h.app.innerHTML,/rpf-wordmark\.png/);
+ h.S.user={id:1,name:'Owner',role:'owner'};h.S.view='studio';h.render();assert.match(h.app.innerHTML,/rpf-owner-logo\.png/);
+ h.S.settings.use_original_design_logos=false;h.render();assert.ok(h.app.innerHTML.includes(saved));assert.equal(h.S.settings.logo_url,saved);
+});
+
+test('the live storefront shows published photo positions without publishing or changing an Owner draft',()=>{
+ const h=harness(),first='/media/public/'+('a'.repeat(40))+'.png',second='/media/public/'+('b'.repeat(40))+'.jpg',draft='/media/public/'+('c'.repeat(40))+'.png';
+ h.S.settings.photo_layout=[{url:first,x:12.5,y:18,w:35},{url:second,x:62,y:4,w:28}];
+ h.S.photoDraft=[{url:draft,x:0,y:0,w:100}];const saved=JSON.stringify(h.S.settings.photo_layout),unsaved=JSON.stringify(h.S.photoDraft);
+ h.render();assert.match(h.app.innerHTML,/class="rpf-hero-photo-layout"/);assert.ok(h.app.innerHTML.includes(first));assert.ok(h.app.innerHTML.includes(second));
+ assert.match(h.app.innerHTML,/left:12\.5%;top:18%;width:35%/);assert.match(h.app.innerHTML,/left:62%;top:4%;width:28%/);assert.ok(!h.app.innerHTML.includes(draft));
+ assert.equal(JSON.stringify(h.S.settings.photo_layout),saved);assert.equal(JSON.stringify(h.S.photoDraft),unsaved);
+});
+
+test('clearing the published collage restores the default hero and keeps a saved cover working',()=>{
+ const h=harness(),photo='/media/public/'+('a'.repeat(40))+'.png',cover='/media/public/'+('d'.repeat(40))+'.jpg';
+ h.S.settings.cover_url=cover;h.S.settings.photo_layout=[{url:photo,x:0,y:0,w:100}];h.render();assert.ok(h.app.innerHTML.includes(photo));
+ h.S.settings.photo_layout=[];h.S.photoDraft=[{url:photo,x:0,y:0,w:100}];h.render();
+ assert.doesNotMatch(h.app.innerHTML,/class="rpf-hero-photo-layout"/);assert.ok(!h.app.innerHTML.includes(photo));assert.ok(h.app.innerHTML.includes("--rpf-cover:url('"+cover+"')"));
+ assert.match(h.app.innerHTML,/class="rpf-food-hero"/);assert.match(h.app.innerHTML,/Food You Love/);
+});
+
 test('password visibility changes only the field in the clicked form',async()=>{
  const h=harness(),background={type:'password'},field={type:'password'},labels=[];
  h.elements.set('#rpf-password',background);

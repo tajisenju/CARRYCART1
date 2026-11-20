@@ -38,7 +38,7 @@ SETTINGS_DEFAULT = {
     'business_name':'RPF EATS', 'tagline':'Local finds, delivered.',
     'store_message':'Discover the good stuff right in your community.',
     'primary_color':'#376b56', 'accent_color':'#df9868', 'background_color':'#fffaf1',
-    'logo_url':'', 'app_icon_url':'', 'cover_url':'', 'photo_layout':[],
+    'logo_url':'', 'app_icon_url':'', 'cover_url':'', 'photo_layout':[], 'use_original_design_logos':True,
     'tax_rate':'0', 'delivery_method':'flat', 'flat_delivery_fee':0, 'shop_service_fee':0,
     'distance_base_fee':0, 'distance_per_km':0, 'store_lat':None, 'store_lng':None,
     'shop_for_me_enabled':True, 'shop_funding_company':True, 'shop_funding_customer':True,

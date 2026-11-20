@@ -205,5 +205,28 @@ class OwnerOperationsTests(unittest.TestCase):
         saved=self.customer.get(f'/api/orders/{oid}')[1]['order']
         self.assertEqual((saved['subtotal'],saved['discount_jmd'],saved['tax'],saved['total']),(100,100,20,220))
 
+    def test_original_design_logo_flag_preserves_custom_art_and_is_owner_only(self):
+        logo='/media/public/'+'a'*40+'.png';icon='/media/public/'+'b'*40+'.png'
+        self.assertEqual(self.owner.patch('/api/owner/settings',{'logo_url':logo,'app_icon_url':icon})[0],200)
+        with self.app._conn() as db:
+            owner_id=db.execute("SELECT id FROM users WHERE role='owner'").fetchone()[0]
+            # An existing deployment has custom art but no newly introduced flag.
+            db.execute("DELETE FROM settings WHERE name='use_original_design_logos'")
+        migrated=CarryCartApp(root=self.temp.name,demo_enabled=False,production=False)
+        public=Client(migrated).get('/api/config')[1]['settings']
+        self.assertIs(public['use_original_design_logos'],True)
+        self.assertEqual((public['logo_url'],public['app_icon_url']),(logo,icon))
+        with migrated._conn() as db:self.assertEqual(db.execute("SELECT id FROM users WHERE role='owner'").fetchone()[0],owner_id)
+        for invalid in ('true',1,None):
+            self.assertEqual(self.owner.patch('/api/owner/settings',{'use_original_design_logos':invalid})[0],400)
+        self.assertEqual(self.customer.patch('/api/owner/settings',{'use_original_design_logos':False})[0],403)
+        self.assertEqual(Client(migrated).patch('/api/owner/settings',{'use_original_design_logos':False})[0],401)
+        self.assertEqual(self.owner.patch('/api/owner/settings',{'use_original_design_logos':False})[0],200)
+        restarted=CarryCartApp(root=self.temp.name,demo_enabled=False,production=False)
+        public=Client(restarted).get('/api/config')[1]['settings']
+        self.assertIs(public['use_original_design_logos'],False)
+        self.assertEqual((public['logo_url'],public['app_icon_url']),(logo,icon))
+        self.assertEqual(self.customer.get('/api/me')[1]['user']['role'],'customer')
+
 
 if __name__=='__main__':unittest.main()
