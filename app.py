@@ -43,6 +43,7 @@ SETTINGS_DEFAULT = {
     'distance_base_fee':0, 'distance_per_km':0, 'store_lat':None, 'store_lng':None,
     'shop_for_me_enabled':True, 'shop_funding_company':True, 'shop_funding_customer':True,
     'approval_marketplace':False,
+    'delivery_enabled':True, 'business_contact_email':'', 'business_contact_phone':'',
     'assignment_method':'offer', 'proof_method':'pin',
     'gps_enabled':False, 'receipt_required':True, 'out_of_stock_policy':'customer',
     'public_driver_signup':False,
@@ -76,6 +77,7 @@ CREATE TABLE IF NOT EXISTS orders (
  funding TEXT, payment_status TEXT NOT NULL DEFAULT 'unpaid',
  address TEXT, destination_lat REAL, destination_lng REAL, notes TEXT,
  subtotal INTEGER NOT NULL, delivery_fee INTEGER NOT NULL, service_fee INTEGER NOT NULL DEFAULT 0, tax INTEGER NOT NULL, total INTEGER NOT NULL, applied_tax_rate TEXT NOT NULL DEFAULT '0',
+ coupon_code TEXT NOT NULL DEFAULT '', discount_jmd INTEGER NOT NULL DEFAULT 0,
  budget INTEGER, approved_budget INTEGER, actual_spend INTEGER, requested_budget INTEGER,
  cancel_reason TEXT, cost_decision TEXT, work_started_at TEXT, previous_status TEXT,
  proof_salt TEXT NOT NULL, proof_image TEXT, receipt_image TEXT,
@@ -103,6 +105,11 @@ CREATE TABLE IF NOT EXISTS shopping_issues (
 CREATE TABLE IF NOT EXISTS driver_applications (
  id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL,
  password_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS coupons (
+ id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, kind TEXT NOT NULL,
+ value INTEGER NOT NULL, min_subtotal_jmd INTEGER NOT NULL DEFAULT 0,
+ active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL
 );
 '''
 
@@ -227,6 +234,8 @@ class CarryCartApp:
             columns={r[1] for r in conn.execute('PRAGMA table_info(orders)')}
             for col in ('requested_budget','previous_status','service_fee','applied_tax_rate'):
                 if col not in columns:conn.execute(f'ALTER TABLE orders ADD COLUMN {col} '+('TEXT' if col=='previous_status' else 'INTEGER NOT NULL DEFAULT 0' if col=='service_fee' else "TEXT NOT NULL DEFAULT '0'" if col=='applied_tax_rate' else 'INTEGER'))
+            for col,definition in (('coupon_code',"TEXT NOT NULL DEFAULT ''"),('discount_jmd','INTEGER NOT NULL DEFAULT 0')):
+                if col not in columns:conn.execute(f'ALTER TABLE orders ADD COLUMN {col} {definition}')
             item_cols={r[1] for r in conn.execute('PRAGMA table_info(order_items)')}
             if 'status' not in item_cols:conn.execute("ALTER TABLE order_items ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
             for k,v in SETTINGS_DEFAULT.items():
@@ -412,18 +421,18 @@ class CarryCartApp:
                              (hashlib.sha256(token.encode()).hexdigest(),int(time.time()))).fetchone()
             if r and r['active']:return Identity(r['id'],r['name'],r['email'],r['role'],is_demo,r['csrf'])
         return None
-    def _cookie_header(self,name,value,delete=False):
+    def _cookie_header(self,name,value,delete=False,persistent=True):
         flags='Path=/; HttpOnly; SameSite=Lax'+('; Secure' if self.production else '')
         if delete:flags+='; Max-Age=0'
-        else:flags+='; Max-Age=604800'
+        elif persistent:flags+='; Max-Age=604800'
         return ('Set-Cookie',f'{name}={value}; {flags}')
 
-    def _new_session(self,db,user,demo):
+    def _new_session(self,db,user,demo,remember=True):
         token=secrets.token_hex(32);csrf=secrets.token_urlsafe(32)
         db.execute('INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES(?,?,?,?)',
                    (hashlib.sha256(token.encode()).hexdigest(),user['id'],csrf,int(time.time())+604800))
         return (200,{'ok':True,'user':{'id':user['id'],'name':user['name'],'email':user['email'],'role':user['role'],'demo':demo},'csrf':csrf},
-                [self._cookie_header('demo_sid' if demo else 'sid',token),self._cookie_header('sid' if demo else 'demo_sid','',True)])
+                [self._cookie_header('demo_sid' if demo else 'sid',token,persistent=remember),self._cookie_header('sid' if demo else 'demo_sid','',True)])
 
     def _require(self,ident,roles):
         if ident is None:raise ApiError(401,'Please sign in first.')
@@ -508,6 +517,66 @@ class CarryCartApp:
         if not path.is_file():raise ApiError(404,'File not found.')
         return 200,path.read_bytes(),[('Content-Type',content_type),('Cache-Control','public, max-age=3600' if public else 'no-store')]
 
+    def _coupon_view(self,row):
+        value=dict(row);value['active']=bool(value['active']);return value
+
+    def _coupon_discount(self,db,code,subtotal):
+        if code is None:code=''
+        if not isinstance(code,str):raise ApiError(400,'Enter a valid coupon code.')
+        code=code.strip().upper()
+        if not code:return '',0
+        if not re.fullmatch(r'[A-Z0-9_-]{3,24}',code):raise ApiError(400,'Coupon codes contain 3–24 letters, numbers, hyphens or underscores.')
+        coupon=db.execute('SELECT * FROM coupons WHERE code=? AND active=1',(code,)).fetchone()
+        if not coupon:raise ApiError(409,'This coupon is not available.')
+        if subtotal<coupon['min_subtotal_jmd']:raise ApiError(409,f'This coupon requires an item subtotal of at least J${coupon["min_subtotal_jmd"]}.')
+        amount=coupon['value'] if coupon['kind']=='fixed' else round_money(D(subtotal)*D(coupon['value'])/D(100))
+        return coupon['code'],min(subtotal,amount)
+
+    def _cart_quantities(self,raw):
+        if not isinstance(raw,list) or not 1<=len(raw)<=50:raise ApiError(400,'Add 1–50 products to your order.')
+        amounts={}
+        for item in raw:
+            if not isinstance(item,dict):raise ApiError(400,'Invalid cart item.')
+            pid=positive_int(item.get('product_id'),'Product ID',10**9)
+            qty=positive_int(item.get('quantity'),'Quantity',25)
+            amounts[pid]=amounts.get(pid,0)+qty
+            if amounts[pid]>25:raise ApiError(400,'Maximum quantity per product is 25.')
+        return amounts
+
+    def _price_items(self,db,amounts):
+        keys=list(amounts)
+        products={r['id']:r for r in db.execute('SELECT * FROM products WHERE id IN ('+','.join('?' for _ in keys)+')',keys)}
+        if len(products)!=len(keys):raise ApiError(400,'Some products are no longer available.')
+        subtotal=0;lines=[]
+        for pid,qty in amounts.items():
+            product=products[pid]
+            if not product['active'] or product['stock']<qty:raise ApiError(409,f'{product["title"]}: insufficient stock.')
+            amount=product['price_jmd']*qty;subtotal+=amount
+            lines.append((pid,product['title'],qty,product['price_jmd'],amount))
+        return subtotal,lines
+
+    def _owner_reports(self,db,period):
+        if period not in ('today','7','30'):raise ApiError(400,'Choose today, 7 or 30 days.')
+        today=dt.datetime.now(dt.timezone.utc).date()
+        days=1 if period=='today' else int(period)
+        start=today-dt.timedelta(days=days-1);end=today+dt.timedelta(days=1)
+        fields=('orders','paid_revenue_jmd','deliveries','pickups','completed','cancelled')
+        rows=db.execute('''SELECT date(created_at) AS date, COUNT(*) AS orders,
+            COALESCE(SUM(CASE WHEN payment_status='paid' AND status!='cancelled' THEN total ELSE 0 END),0) AS paid_revenue_jmd,
+            SUM(CASE WHEN fulfillment='delivery' THEN 1 ELSE 0 END) AS deliveries,
+            SUM(CASE WHEN fulfillment='pickup' THEN 1 ELSE 0 END) AS pickups,
+            SUM(CASE WHEN status IN ('delivered','collected') THEN 1 ELSE 0 END) AS completed,
+            SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS cancelled
+            FROM orders WHERE julianday(created_at)>=julianday(?) AND julianday(created_at)<julianday(?)
+            GROUP BY date(created_at)''',(start.isoformat(),end.isoformat())).fetchall()
+        by_day={row['date']:row for row in rows}
+        totals={key:sum(int(row[key] or 0) for row in rows) for key in fields}
+        daily=[]
+        for offset in range(days):
+            day=(start+dt.timedelta(days=offset)).isoformat();row=by_day.get(day)
+            daily.append({'date':day,**{key:int(row[key] or 0) if row else 0 for key in fields[:4]}})
+        return {'period':period,'start_date':start.isoformat(),'end_date':today.isoformat(),'timezone':'UTC','totals':totals,'daily':daily}
+
     def _app_updates(self):
         # Store publication is an explicit deployment decision, never inferred
         # from the presence of a download or from owner/customer settings.
@@ -543,7 +612,7 @@ class CarryCartApp:
             rel=path.removeprefix('/static/')
             root=(self.root/'static').resolve();file=(root/rel).resolve()
             if not file.is_relative_to(root):raise ApiError(403,'Forbidden.')
-            current_app_file=rel in ('app.js','styles.css','android-update.json') or rel.lower().endswith('.apk')
+            current_app_file=rel=='android-update.json' or file.suffix.lower() in ('.js','.css','.apk')
             return self._file(file,mimetypes.guess_type(file.name)[0] or 'application/octet-stream',public=not current_app_file)
         if method=='GET' and path=='/manifest.webmanifest':
             with self._conn() as db:
@@ -568,7 +637,7 @@ class CarryCartApp:
         ident=self._identity(env)
         if method not in ('GET','HEAD'):
             self._origin(env)
-            if path not in ('/api/auth/signup','/api/auth/login','/api/auth/owner-code','/api/demo/login'):
+            if path not in ('/api/auth/signup','/api/auth/login','/api/auth/owner-code','/api/demo/login','/api/driver/apply'):
                 self._csrf(env,ident)
         if path=='/api/config' and method=='GET':
             with self._conn(ident.demo if ident else False) as db:
@@ -591,6 +660,8 @@ class CarryCartApp:
             d=self._read_json(env)
             role=d.get('role');email=str(d.get('email','')).strip().lower();pwd=d.get('password','')
             if role not in ('customer','driver') or not isinstance(pwd,str):raise ApiError(400,'Invalid sign-in details.')
+            remember=d.get('remember',True)
+            if type(remember) is not bool:raise ApiError(400,'Remember me must be true or false.')
             key=(env.get('REMOTE_ADDR','unknown'),email)
             n,since=self.failed_logins.get(key,(0,0))
             if n>=8 and time.time()-since<600:raise ApiError(429,'Too many attempts. Try again later.')
@@ -601,7 +672,7 @@ class CarryCartApp:
                     self.failed_logins[key]=(n+1,time.time())
                     raise ApiError(401,'Incorrect login details.')
                 self.failed_logins.pop(key,None)
-                return self._new_session(db,user,False)
+                return self._new_session(db,user,False,remember=remember)
         if path=='/api/demo/login' and method=='POST':
             if not self.demo_enabled:raise ApiError(403,'Demo mode is disabled.')
             data=self._read_json(env);role=data.get('role')
@@ -624,6 +695,17 @@ class CarryCartApp:
                 if 'category' in args and args['category'][0].strip():query+=' AND category=?';params.append(args['category'][0][:80])
                 query+=' ORDER BY id DESC LIMIT 200'
                 return 200,{'products':[dict(r) for r in db.execute(query,params)]},[]
+        if path=='/api/coupons' and method=='GET':
+            with self._conn(ident.demo if ident else False) as db:
+                return 200,{'coupons':[dict(row) for row in db.execute('SELECT code,kind,value,min_subtotal_jmd FROM coupons WHERE active=1 ORDER BY id DESC')]},[]
+        if path=='/api/coupons/validate' and method=='POST':
+            self._require(ident,('customer',));data=self._read_json(env)
+            amounts=self._cart_quantities(data.get('items'))
+            with self._conn(ident.demo) as db:
+                subtotal,_=self._price_items(db,amounts)
+                code,discount=self._coupon_discount(db,data.get('code'),subtotal)
+                if not code:raise ApiError(400,'Enter a coupon code.')
+                return 200,{'code':code,'subtotal_jmd':subtotal,'discount_jmd':discount},[]
         if path=='/api/orders' and method=='POST':
             self._require(ident,('customer',));return self._place_order(ident,self._read_json(env))
         if path=='/api/orders' and method=='GET':
@@ -686,6 +768,33 @@ class CarryCartApp:
                 if issue['required_role']!=ident.role:raise ApiError(403,'Another role must approve this shopping decision.')
                 self._resolve_issue(db,row,issue,ident.id,d.get('resolution'),d.get('replacement_product_id'))
                 return 200,{'message':'Shopping issue resolved. Totals updated if necessary.'},[]
+        if path=='/api/owner/reports' and method=='GET':
+            self._require(ident,('owner',))
+            params=urllib.parse.parse_qs(env.get('QUERY_STRING',''))
+            with self._conn(ident.demo) as db:return 200,self._owner_reports(db,params.get('period',['7'])[0]),[]
+        if path=='/api/owner/coupons' and method in ('GET','POST'):
+            self._require(ident,('owner',))
+            with self._conn(ident.demo) as db:
+                if method=='GET':return 200,{'coupons':[self._coupon_view(row) for row in db.execute('SELECT * FROM coupons ORDER BY id DESC')]},[]
+                data=self._read_json(env);code=data.get('code')
+                if not isinstance(code,str) or not re.fullmatch(r'[A-Za-z0-9_-]{3,24}',code.strip()):raise ApiError(400,'Coupon codes contain 3–24 letters, numbers, hyphens or underscores.')
+                code=code.strip().upper();kind=data.get('kind');value=data.get('value')
+                if kind not in ('fixed','percent'):raise ApiError(400,'Choose a fixed J$ or percentage discount.')
+                jmd(value,'Discount',1,100 if kind=='percent' else 100_000_000)
+                minimum=jmd(data.get('min_subtotal_jmd',0),'Minimum item subtotal')
+                active=data.get('active',True)
+                if type(active) is not bool:raise ApiError(400,'active must be true or false.')
+                if db.execute('SELECT 1 FROM coupons WHERE code=?',(code,)).fetchone():raise ApiError(409,'That coupon code already exists.')
+                created=db.execute('INSERT INTO coupons(code,kind,value,min_subtotal_jmd,active,created_at) VALUES(?,?,?,?,?,?)',(code,kind,value,minimum,int(active),now()))
+                return 201,{'coupon':self._coupon_view(db.execute('SELECT * FROM coupons WHERE id=?',(created.lastrowid,)).fetchone())},[]
+        coupon_route=re.fullmatch(r'/api/owner/coupons/(\d+)',path)
+        if coupon_route and method=='PATCH':
+            self._require(ident,('owner',));data=self._read_json(env)
+            if set(data)!={'active'} or type(data['active']) is not bool:raise ApiError(400,'Only coupon activation or archiving can be changed.')
+            with self._conn(ident.demo) as db:
+                changed=db.execute('UPDATE coupons SET active=? WHERE id=?',(int(data['active']),int(coupon_route[1])))
+                if not changed.rowcount:raise ApiError(404,'Coupon not found.')
+                return 200,{'coupon':self._coupon_view(db.execute('SELECT * FROM coupons WHERE id=?',(int(coupon_route[1]),)).fetchone())},[]
         if path=='/api/owner/overview' and method=='GET':
             self._require(ident,('owner',))
             with self._conn(ident.demo) as db:
@@ -696,11 +805,14 @@ class CarryCartApp:
                 needs_review=db.execute("SELECT COUNT(*) FROM orders WHERE status IN ('awaiting_approval','cancel_requested') OR requested_budget IS NOT NULL").fetchone()[0]
                 in_progress=db.execute("SELECT COUNT(*) FROM orders WHERE status NOT IN ('delivered','cancelled','collected')").fetchone()[0]
                 completed=db.execute("SELECT COUNT(*) FROM orders WHERE status IN ('delivered','collected')").fetchone()[0]
+                out_for_delivery=db.execute("SELECT COUNT(*) FROM orders WHERE status='out_for_delivery'").fetchone()[0]
+                active_drivers=db.execute("SELECT COUNT(*) FROM users WHERE role='driver' AND active=1").fetchone()[0]
                 shop_total=db.execute("SELECT COUNT(*) FROM orders WHERE service='shop_for_me'").fetchone()[0]
                 shop_review=db.execute("""SELECT COUNT(*) FROM orders WHERE service='shop_for_me'
                     AND (status IN ('awaiting_approval','cancel_requested') OR requested_budget IS NOT NULL)""").fetchone()[0]
                 return 200,{'customers':customer_count,'recent_signups':newest,'orders':total_orders,
                     'needs_review':needs_review,'in_progress':in_progress,'completed':completed,
+                    'out_for_delivery':out_for_delivery,'active_drivers':active_drivers,
                     'shop_for_me':shop_total,'shop_for_me_review':shop_review},[]
         if path=='/api/owner/customers' and method=='GET':
             self._require(ident,('owner',))
@@ -1010,9 +1122,12 @@ class CarryCartApp:
             db.execute('UPDATE products SET stock=stock-? WHERE id=?',(qty,pid))
             db.execute('UPDATE order_items SET product_id=?,title=?,unit_price=?,total=?,status="replaced" WHERE id=?',(pid,product['title'],product['price_jmd'],new_amount,line['id']))
         else:db.execute('UPDATE order_items SET total=0,status="skipped" WHERE id=?',(line['id'],))
-        tax=round_money(D(revised+row['delivery_fee'])*D(str(row['applied_tax_rate']))/D(100))
-        total=revised+row['delivery_fee']+row['service_fee']+tax
-        db.execute('UPDATE orders SET subtotal=?,tax=?,total=?,updated_at=? WHERE id=?',(revised,tax,total,now(),row['id']))
+        # Keep the placed-order discount snapshot when shopping changes; it can
+        # never exceed the remaining merchandise subtotal.
+        discount=min(revised,row['discount_jmd'])
+        tax=round_money(D(revised-discount+row['delivery_fee'])*D(str(row['applied_tax_rate']))/D(100))
+        total=revised-discount+row['delivery_fee']+row['service_fee']+tax
+        db.execute('UPDATE orders SET subtotal=?,discount_jmd=?,tax=?,total=?,updated_at=? WHERE id=?',(revised,discount,tax,total,now(),row['id']))
         db.execute('UPDATE shopping_issues SET status="resolved",resolution=?,replacement_product_id=?,resolved_by=?,updated_at=? WHERE id=?',(resolution,pid if resolution=='replace' else None,actor,now(),issue['id']))
         self._event(db,row['id'],actor,'Shopping shortage resolved',f'{line["title"]}: {resolution} → {new_name}; revised total J${total}')
 
@@ -1025,15 +1140,7 @@ class CarryCartApp:
         self._event(db,row['id'],actor,reason,decision)
 
     def _place_order(self,ident,data):
-        raw=data.get('items')
-        if not isinstance(raw,list) or not 1<=len(raw)<=50:raise ApiError(400,'Add 1–50 products to your order.')
-        amounts={}
-        for item in raw:
-            if not isinstance(item,dict):raise ApiError(400,'Invalid cart item.')
-            pid=positive_int(item.get('product_id'),'Product ID',10**9)
-            qty=positive_int(item.get('quantity'),'Quantity',25)
-            amounts[pid]=amounts.get(pid,0)+qty
-            if amounts[pid]>25:raise ApiError(400,'Maximum quantity per product is 25.')
+        amounts=self._cart_quantities(data.get('items'))
         service=data.get('service','marketplace')
         if service not in ('marketplace','shop_for_me'):raise ApiError(400,'Unknown service.')
         fulfillment='delivery' if service=='shop_for_me' else data.get('fulfillment')
@@ -1044,15 +1151,10 @@ class CarryCartApp:
         with self._conn(ident.demo) as db:
             db.execute('BEGIN IMMEDIATE')
             settings=self._settings(db)
+            if fulfillment=='delivery' and not settings['delivery_enabled']:raise ApiError(403,'Delivery is currently unavailable. You can choose pickup for a marketplace order.')
             if service=='shop_for_me' and not settings['shop_for_me_enabled']:raise ApiError(403,'Shop for Me is currently unavailable.')
-            keys=list(amounts)
-            products={r['id']:r for r in db.execute('SELECT * FROM products WHERE id IN ('+','.join('?' for _ in keys)+')',keys)}
-            if len(products)!=len(keys):raise ApiError(400,'Some products are no longer available.')
-            subtotal=0;lines=[]
-            for pid,qty in amounts.items():
-                p=products[pid]
-                if not p['active'] or p['stock']<qty:raise ApiError(409,f'{p["title"]}: insufficient stock.')
-                amount=p['price_jmd']*qty;subtotal+=amount;lines.append((pid,p['title'],qty,p['price_jmd'],amount))
+            subtotal,lines=self._price_items(db,amounts)
+            coupon_code,discount=self._coupon_discount(db,data.get('coupon_code'),subtotal)
             budget=None;funding=None
             if service=='shop_for_me':
                 budget=jmd(data.get('budget'),'Shopping budget',subtotal)
@@ -1069,21 +1171,21 @@ class CarryCartApp:
                     km=road_distance_km(settings['store_lat'],settings['store_lng'],distance_lat,distance_lng)
                     fee=round_money(D(settings['distance_base_fee'])+D(str(km))*D(settings['distance_per_km']))
             service_fee=settings['shop_service_fee'] if service=='shop_for_me' else 0
-            tax=round_money(D(subtotal+fee)*D(str(settings['tax_rate']))/D(100))
-            total=subtotal+fee+service_fee+tax
+            tax=round_money(D(subtotal-discount+fee)*D(str(settings['tax_rate']))/D(100))
+            total=subtotal-discount+fee+service_fee+tax
             approval_required=service=='shop_for_me' or settings['approval_marketplace']
             status='awaiting_approval' if approval_required else ('preparing_pickup' if fulfillment=='pickup' else 'awaiting_assignment')
             approval='pending' if approval_required else 'approved'
             stamp=now()
-            cur=db.execute('''INSERT INTO orders(customer_id,service,fulfillment,status,approval,funding,address,destination_lat,destination_lng,notes,subtotal,delivery_fee,service_fee,tax,total,applied_tax_rate,budget,approved_budget,proof_salt,created_at,updated_at)
-                               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                           (ident.id,service,fulfillment,status,approval,funding,address,distance_lat,distance_lng,notes,subtotal,fee,service_fee,tax,total,str(settings['tax_rate']),budget,None if approval_required else budget,secrets.token_hex(12),stamp,stamp))
+            cur=db.execute('''INSERT INTO orders(customer_id,service,fulfillment,status,approval,funding,address,destination_lat,destination_lng,notes,subtotal,delivery_fee,service_fee,tax,total,applied_tax_rate,budget,approved_budget,proof_salt,created_at,updated_at,coupon_code,discount_jmd)
+                               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                           (ident.id,service,fulfillment,status,approval,funding,address,distance_lat,distance_lng,notes,subtotal,fee,service_fee,tax,total,str(settings['tax_rate']),budget,None if approval_required else budget,secrets.token_hex(12),stamp,stamp,coupon_code,discount))
             oid=cur.lastrowid
             for pid,title,qty,price,amount in lines:
                 db.execute('INSERT INTO order_items(order_id,product_id,title,quantity,unit_price,total) VALUES(?,?,?,?,?,?)',(oid,pid,title,qty,price,amount))
                 db.execute('UPDATE products SET stock=stock-? WHERE id=?',(qty,pid))
             self._event(db,oid,ident.id,'Order placed',f'{service} / {fulfillment}')
-            return 201,{'order_id':oid,'status':status,'subtotal':subtotal,'delivery_fee':fee,'service_fee':service_fee,'tax':tax,'total':total,'message':'Payment is made in person at handoff. No payment has been processed.'},[]
+            return 201,{'order_id':oid,'status':status,'subtotal':subtotal,'coupon_code':coupon_code,'discount_jmd':discount,'delivery_fee':fee,'service_fee':service_fee,'tax':tax,'total':total,'message':'Payment is made in person at handoff. No payment has been processed.'},[]
 
     def _public_image_url(self,url):
         return bool(re.fullmatch(r'/media/public/[0-9a-f]{40}\.(jpg|png|webp)',url) or re.fullmatch(r'/static/images/[A-Za-z0-9_-]+\.svg',url))
@@ -1106,6 +1208,16 @@ class CarryCartApp:
         for k,v in d.items():
             if k in ('business_name','tagline','store_message'):
                 if not isinstance(v,str) or len(v)>350 or len(v.strip())<1:raise ApiError(400,f'Invalid {k}.')
+            elif k=='business_contact_email':
+                if not isinstance(v,str) or len(v)>254:raise ApiError(400,'Enter a valid public contact email.')
+                v=v.strip()
+                if v:self._check_email(v)
+                d[k]=v
+            elif k=='business_contact_phone':
+                if (not isinstance(v,str) or len(v)>40 or
+                    (v.strip() and (not re.fullmatch(r'\+?[0-9 ()-]+',v.strip()) or not 7<=len(re.sub(r'\D','',v))<=15))):
+                    raise ApiError(400,'Enter a public contact phone number containing 7–15 digits.')
+                d[k]=v.strip()
             elif k in ('primary_color','accent_color','background_color'):
                 if not isinstance(v,str) or not re.fullmatch('#[0-9a-fA-F]{6}',v):raise ApiError(400,'Choose a valid hex color.')
             elif k in ('logo_url','app_icon_url','cover_url'):
