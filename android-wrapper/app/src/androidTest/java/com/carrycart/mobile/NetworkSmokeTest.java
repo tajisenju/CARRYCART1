@@ -14,6 +14,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 import org.junit.Test;
@@ -46,6 +48,31 @@ public class NetworkSmokeTest {
         fail("WebView condition timed out: " + expression + "; page=" + js("location.href"));
     }
 
+    private void waitForSite() throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 60000;
+        Exception lastError = null;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            HttpURLConnection connection = null;
+            try {
+                URL health = new URL(BuildConfig.CARRYCART_WEB_URL + "/api/health");
+                connection = (HttpURLConnection) health.openConnection();
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(5000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestMethod("GET");
+                int status = connection.getResponseCode();
+                if (status >= 200 && status < 400) return;
+                lastError = new Exception("HTTP " + status);
+            } catch (Exception error) {
+                lastError = error;
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            SystemClock.sleep(1000);
+        }
+        fail("Production site was not reachable before starting the WebView: " + lastError);
+    }
+
     private void waitForError() {
         long deadline = SystemClock.elapsedRealtime() + 30000;
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -66,6 +93,7 @@ public class NetworkSmokeTest {
     }
 
     @Test public void liveStorefrontAndApiUseSecureWebViewAndRecoverFromMainFrameError() throws Exception {
+        waitForSite();
         Intent intent = new Intent(instrumentation.getTargetContext(), MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         activity = (MainActivity) instrumentation.startActivitySync(intent);
@@ -140,6 +168,7 @@ public class NetworkSmokeTest {
 
     /** CI invokes this separately after adb install -r of the same signed APK. */
     @Test public void secureCookieSurvivesInPlaceReinstallation() throws Exception {
+        waitForSite();
         Intent intent = new Intent(instrumentation.getTargetContext(), MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         activity = (MainActivity) instrumentation.startActivitySync(intent);
