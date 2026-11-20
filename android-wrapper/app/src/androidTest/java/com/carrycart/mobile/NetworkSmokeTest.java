@@ -109,7 +109,8 @@ public class NetworkSmokeTest {
                 assertFalse(CookieManager.getInstance().acceptThirdPartyCookies(web));
             });
             waitFor("document.readyState==='complete' && document.body && " +
-                "document.body.innerText.indexOf('RPF EATS')>=0 && !!document.querySelector('[data-action=owner-login]')");
+                "document.body.innerText.indexOf('RPF EATS')>=0 && " +
+                "!!document.querySelector('[data-action=login][data-role=customer]')");
             assertTrue(js("navigator.userAgent").contains("RpfEatsAndroid/"));
             js("window.__nativeProbe=null;Promise.all([fetch('/api/health',{cache:'no-store'}).then(r=>r.status)," +
                 "fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(async r=>({status:r.status,body:await r.json()}))," +
@@ -127,7 +128,9 @@ public class NetworkSmokeTest {
             assertEquals(401, probe.getInt(3));
 
             // Check the rendered Owner flow without attempting authentication or changing data.
-            js("document.querySelector('[data-action=owner-login]').click();true");
+            js("document.querySelector('[data-action=login][data-role=customer]').click();true");
+            waitFor("!!document.querySelector('[data-action=auth-role][data-role=owner]')");
+            js("document.querySelector('[data-action=auth-role][data-role=owner]').click();true");
             waitFor("!!document.querySelector('form[data-form=owner-code] input[name=code]')");
             assertEquals("1", js("document.querySelector('form[data-form=owner-code]').querySelectorAll('input').length"));
 
@@ -148,7 +151,7 @@ public class NetworkSmokeTest {
             });
             waitForError();
             instrumentation.runOnMainSync(() -> web.loadUrl(BuildConfig.CARRYCART_WEB_URL));
-            waitFor("document.readyState==='complete' && !!document.querySelector('[data-action=owner-login]')");
+            waitFor("document.readyState==='complete' && !!document.querySelector('[data-action=login][data-role=customer]')");
             instrumentation.runOnMainSync(() -> assertEquals(View.VISIBLE, web.getVisibility()));
             CountDownLatch cookieSaved = new CountDownLatch(1);
             AtomicReference<Boolean> saved = new AtomicReference<>(false);
@@ -174,7 +177,7 @@ public class NetworkSmokeTest {
         activity = (MainActivity) instrumentation.startActivitySync(intent);
         try {
             instrumentation.runOnMainSync(() -> web = activity.findViewById(MainActivity.WEB_VIEW_ID));
-            waitFor("document.readyState==='complete' && !!document.querySelector('[data-action=owner-login]')");
+            waitFor("document.readyState==='complete' && !!document.querySelector('[data-action=login][data-role=customer]')");
             AtomicReference<String> cookies = new AtomicReference<>();
             instrumentation.runOnMainSync(() -> cookies.set(CookieManager.getInstance().getCookie(BuildConfig.CARRYCART_WEB_URL)));
             assertNotNull("Reinstallation removed the WebView cookie store", cookies.get());
