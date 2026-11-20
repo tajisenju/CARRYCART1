@@ -30,7 +30,7 @@ html{scroll-padding-top:100px}body{background:var(--rpf-background);font-family:
 .rpf-header-auth .nav-link{font-size:22px;gap:13px}
 .rpf-header-auth .rpf-signin-button{width:164px;min-height:54px;font-size:23px;border-radius:19px}
 .rpf-auth-page{min-height:calc(100svh - 90px);padding:0 22px 16px;background:#000}
-.rpf-auth-page:before{background-image:url('/static/images/rpf-auth-left.png'),url('/static/images/rpf-auth-right.png');background-repeat:no-repeat;background-size:auto 100%,auto 100%;background-position:left top,right top;opacity:1}
+.rpf-auth-page:before{background-image:url('/static/images/rpf-auth-left.png?v=original-2'),url('/static/images/rpf-auth-right.png');background-repeat:no-repeat;background-size:auto 100%,auto 100%;background-position:left top,right top;opacity:1}
 .rpf-auth-page:after{background:linear-gradient(90deg,transparent 18%,#0003 35%,#0003 65%,transparent 82%)}
 .rpf-auth-brand{margin:-20px 0 14px;position:relative;z-index:1;max-width:100%}
 .rpf-auth-brand img{width:440px;height:290px;max-width:100%;filter:none;object-fit:contain}
@@ -174,3 +174,6 @@ html{scroll-padding-top:100px}body{background:var(--rpf-background);font-family:
 
 /* Keep the extra staff entry available below the original customer card. */
 @media(min-width:781px){.rpf-auth-page>.rpf-auth-card{position:relative}.rpf-auth-page .rpf-driver-link{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);margin:0;white-space:nowrap}.rpf-auth-page:before{background-size:auto max(845px,calc(100svh - 90px)),auto max(845px,calc(100svh - 90px))}.rpf-auth-page{padding-bottom:38px}}
+
+/* The original chef hat overlaps the header; keep that artwork above the bar. */
+.rpf-auth-page{isolation:auto}.rpf-auth-page:before,.rpf-auth-page:after{z-index:0}.rpf-auth-page>.rpf-auth-brand{z-index:43}.rpf-auth-page>.rpf-auth-card{position:relative;z-index:1}
